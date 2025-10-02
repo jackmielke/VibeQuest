@@ -72,48 +72,29 @@ export const Game = () => {
   if (!isGameStarted) {
     return (
       <div className="fixed inset-0 flex items-center justify-center bg-gradient-to-b from-game-sky-start to-game-sky-end overflow-hidden">
-        {/* Animated background elements */}
-        <div className="absolute inset-0 overflow-hidden">
-          <div className="absolute top-20 left-10 w-32 h-32 bg-primary/20 rounded-full blur-3xl animate-pulse" />
-          <div className="absolute top-40 right-20 w-40 h-40 bg-accent/20 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1s' }} />
-          <div className="absolute bottom-20 left-1/4 w-36 h-36 bg-primary/20 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '2s' }} />
-          <div className="absolute bottom-40 right-1/3 w-44 h-44 bg-accent/20 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1.5s' }} />
-        </div>
-        
-        <div className="text-center space-y-8 animate-[bounce-in_0.6s_ease-out] relative z-10">
-          <div className="relative">
-            <h1 className="text-8xl font-bold text-primary drop-shadow-lg animate-[bounce-in_0.8s_ease-out]" 
-                style={{ 
-                  textShadow: '0 0 40px hsl(var(--primary) / 0.5), 4px 4px 0 rgba(0,0,0,0.1)',
-                  animation: 'bounce-in 0.8s ease-out, pulse 3s ease-in-out infinite'
-                }}>
-              Sky Explorer
-            </h1>
-            <div className="absolute -top-4 -right-4 text-6xl animate-[coin-spin_3s_ease-in-out_infinite]">✨</div>
-            <div className="absolute -bottom-4 -left-4 text-6xl animate-[coin-spin_3s_ease-in-out_infinite]" style={{ animationDelay: '1.5s' }}>🚀</div>
-          </div>
+        <div className="text-center space-y-8 animate-[bounce-in_0.6s_ease-out]">
+          <h1 className="text-8xl font-bold text-primary" 
+              style={{ 
+                textShadow: '4px 4px 0 rgba(0,0,0,0.2)'
+              }}>
+            Sky Explorer
+          </h1>
           
-          <p className="text-3xl text-foreground/90 max-w-md mx-auto px-4 font-semibold animate-fade-in"
-             style={{ textShadow: '2px 2px 4px rgba(0,0,0,0.1)' }}>
+          <p className="text-2xl text-foreground/90 max-w-md mx-auto px-4">
             Help the robot explorer collect Vibe Coins<br />and reach the magical portal!
           </p>
           
           <div className="space-y-6 pt-4">
             <button 
               onClick={handleStart} 
-              className="game-button text-2xl px-12 py-4 transform hover:scale-110 transition-all duration-300"
-              style={{ 
-                boxShadow: '0 10px 40px hsl(var(--primary) / 0.4), 0 0 20px hsl(var(--primary) / 0.3)',
-                animation: 'pulse 2s ease-in-out infinite'
-              }}>
-              🎮 Start Adventure
+              className="game-button text-2xl px-12 py-4 hover:scale-105 transition-transform">
+              Start Adventure
             </button>
             
-            <div className="text-foreground/70 space-y-3 text-lg bg-card/40 backdrop-blur-sm rounded-2xl px-8 py-4 inline-block"
-                 style={{ boxShadow: '0 4px 20px rgba(0,0,0,0.1)' }}>
-              <p className="font-semibold">⌨️ Controls</p>
-              <p>← → Arrow Keys to Move</p>
-              <p>Space or ↑ to Jump</p>
+            <div className="text-foreground/70 space-y-2 text-lg bg-card/60 rounded-lg px-8 py-4 inline-block border-2 border-border">
+              <p className="font-bold">Controls</p>
+              <p>Arrow Keys to Move</p>
+              <p>Space to Jump</p>
             </div>
           </div>
         </div>
@@ -124,35 +105,28 @@ export const Game = () => {
   return (
     <div className="fixed inset-0 flex flex-col items-center justify-center bg-gradient-to-b from-game-sky-start to-game-sky-end overflow-hidden">
       {/* Lives Display */}
-      <div className="absolute top-4 left-4 z-10 bg-card/80 backdrop-blur-sm rounded-2xl px-6 py-3" style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.15)' }}>
+      <div className="absolute top-4 left-4 z-10 bg-card/90 rounded-lg px-6 py-3 border-2 border-border">
         <div className="flex items-center gap-3">
-          <div className="flex gap-1">
+          <p className="text-sm font-bold text-muted-foreground">Lives</p>
+          <div className="flex gap-2">
             {[...Array(3)].map((_, i) => (
-              <span key={i} className="text-3xl" style={{ 
-                filter: i < lives ? 'none' : 'grayscale(100%) opacity(0.3)',
-                transition: 'filter 0.3s ease'
-              }}>
-                ❤️
-              </span>
+              <div key={i} className={`w-4 h-4 rounded-sm ${i < lives ? 'bg-destructive' : 'bg-muted'}`} />
             ))}
           </div>
         </div>
       </div>
 
       {/* Score Display */}
-      <div className="absolute top-4 left-48 z-10 bg-card/80 backdrop-blur-sm rounded-2xl px-6 py-3" style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.15)' }}>
+      <div className="absolute top-4 left-48 z-10 bg-card/90 rounded-lg px-6 py-3 border-2 border-border">
         <div className="flex items-center gap-3">
-          <span className="text-3xl">😊</span>
-          <div>
-            <p className="text-sm text-muted-foreground">Vibe Coins</p>
-            <p className="text-2xl font-bold text-accent">{score}</p>
-          </div>
+          <p className="text-sm font-bold text-muted-foreground">Coins</p>
+          <p className="text-2xl font-bold text-accent">{score}</p>
         </div>
       </div>
 
       {/* Controls Hint */}
-      <div className="absolute top-4 right-4 z-10 bg-card/80 backdrop-blur-sm rounded-2xl px-6 py-3" style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.15)' }}>
-        <p className="text-sm text-muted-foreground">← → Space</p>
+      <div className="absolute top-4 right-4 z-10 bg-card/90 rounded-lg px-6 py-3 border-2 border-border">
+        <p className="text-sm font-bold text-muted-foreground">← → Space</p>
       </div>
 
       {/* Canvas */}
@@ -174,16 +148,14 @@ export const Game = () => {
             <button
               onTouchStart={() => gameEngineRef.current?.setTouchControl('left', true)}
               onTouchEnd={() => gameEngineRef.current?.setTouchControl('left', false)}
-              className="w-20 h-20 rounded-full bg-primary/80 backdrop-blur-sm text-4xl flex items-center justify-center active:scale-95 transition-transform"
-              style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.4)' }}
+              className="w-20 h-20 rounded-lg bg-primary/90 border-2 border-border text-4xl flex items-center justify-center active:scale-95 transition-transform"
             >
               ←
             </button>
             <button
               onTouchStart={() => gameEngineRef.current?.setTouchControl('right', true)}
               onTouchEnd={() => gameEngineRef.current?.setTouchControl('right', false)}
-              className="w-20 h-20 rounded-full bg-primary/80 backdrop-blur-sm text-4xl flex items-center justify-center active:scale-95 transition-transform"
-              style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.4)' }}
+              className="w-20 h-20 rounded-lg bg-primary/90 border-2 border-border text-4xl flex items-center justify-center active:scale-95 transition-transform"
             >
               →
             </button>
@@ -191,8 +163,7 @@ export const Game = () => {
           <button
             onTouchStart={() => gameEngineRef.current?.setTouchControl('jump', true)}
             onTouchEnd={() => gameEngineRef.current?.setTouchControl('jump', false)}
-            className="w-20 h-20 rounded-full bg-accent/80 backdrop-blur-sm text-3xl font-bold flex items-center justify-center active:scale-95 transition-transform"
-            style={{ boxShadow: '0 4px 20px hsl(var(--accent) / 0.4)' }}
+            className="w-20 h-20 rounded-lg bg-accent/90 border-2 border-border text-3xl font-bold flex items-center justify-center active:scale-95 transition-transform"
           >
             ↑
           </button>
@@ -201,10 +172,9 @@ export const Game = () => {
 
       {/* Game Over Screen */}
       {isGameOver && (
-        <div className="absolute inset-0 flex items-center justify-center bg-secondary/80 backdrop-blur-md z-20">
-          <div className="text-center space-y-6 bg-card rounded-3xl p-12 animate-[bounce-in_0.6s_ease-out]" style={{ boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }}>
-            <div className="text-8xl">💔</div>
-            <h2 className="text-5xl font-bold text-destructive">Game Over!</h2>
+        <div className="absolute inset-0 flex items-center justify-center bg-secondary/90 z-20">
+          <div className="text-center space-y-6 bg-card rounded-lg p-12 border-4 border-destructive animate-[bounce-in_0.6s_ease-out]">
+            <h2 className="text-5xl font-bold text-destructive" style={{ textShadow: '3px 3px 0 rgba(0,0,0,0.2)' }}>Game Over!</h2>
             <p className="text-2xl text-foreground/80">
               You collected <span className="text-accent font-bold">{score}</span> Vibe Coins!
             </p>
@@ -217,10 +187,9 @@ export const Game = () => {
 
       {/* Win Screen */}
       {isGameWon && (
-        <div className="absolute inset-0 flex items-center justify-center bg-secondary/80 backdrop-blur-md z-20">
-        <div className="text-center space-y-6 bg-card rounded-3xl p-12 animate-[bounce-in_0.6s_ease-out]" style={{ boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }}>
-          <div className="text-8xl animate-[coin-spin_2s_ease-in-out_infinite]">🎉</div>
-          <h2 className="text-5xl font-bold text-primary">Level Complete!</h2>
+        <div className="absolute inset-0 flex items-center justify-center bg-secondary/90 z-20">
+        <div className="text-center space-y-6 bg-card rounded-lg p-12 border-4 border-primary animate-[bounce-in_0.6s_ease-out]">
+          <h2 className="text-5xl font-bold text-primary" style={{ textShadow: '3px 3px 0 rgba(0,0,0,0.2)' }}>Level Complete!</h2>
           <p className="text-2xl text-foreground/80">
             You collected <span className="text-accent font-bold">{score}</span> Vibe Coins!
           </p>
