@@ -1,0 +1,360 @@
+interface GameConfig {
+  onScoreUpdate: (score: number) => void;
+  onGameWon: () => void;
+}
+
+interface GameObject {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  type: string;
+}
+
+interface Player extends GameObject {
+  velocityX: number;
+  velocityY: number;
+  isJumping: boolean;
+  direction: 'left' | 'right';
+}
+
+interface Enemy extends GameObject {
+  velocityX: number;
+  direction: number;
+}
+
+interface Coin extends GameObject {
+  collected: boolean;
+  floatOffset: number;
+}
+
+export class GameEngine {
+  private canvas: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  private config: GameConfig;
+  private animationId: number | null = null;
+  private keys: { [key: string]: boolean } = {};
+  private images: { [key: string]: HTMLImageElement } = {};
+  
+  // Game state
+  private player: Player;
+  private platforms: GameObject[] = [];
+  private coins: Coin[] = [];
+  private enemies: Enemy[] = [];
+  private goal: GameObject | null = null;
+  private score = 0;
+  private cameraX = 0;
+  
+  // Constants
+  private readonly GRAVITY = 0.6;
+  private readonly JUMP_FORCE = -15;
+  private readonly MOVE_SPEED = 5;
+  private readonly FRICTION = 0.8;
+
+  constructor(canvas: HTMLCanvasElement, config: GameConfig) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d')!;
+    this.config = config;
+    
+    this.player = {
+      x: 100,
+      y: 100,
+      width: 50,
+      height: 60,
+      velocityX: 0,
+      velocityY: 0,
+      isJumping: false,
+      direction: 'right',
+      type: 'player',
+    };
+
+    this.setupEventListeners();
+  }
+
+  async loadImage(src: string, key: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        this.images[key] = img;
+        resolve();
+      };
+      img.onerror = reject;
+      img.src = src;
+    });
+  }
+
+  init() {
+    this.createLevel();
+  }
+
+  private createLevel() {
+    // Starting platform
+    this.platforms.push({ x: 0, y: 500, width: 400, height: 100, type: 'platform' });
+    
+    // Floating platforms
+    this.platforms.push({ x: 450, y: 450, width: 200, height: 30, type: 'platform' });
+    this.platforms.push({ x: 700, y: 380, width: 180, height: 30, type: 'platform' });
+    this.platforms.push({ x: 950, y: 320, width: 200, height: 30, type: 'platform' });
+    this.platforms.push({ x: 1200, y: 400, width: 220, height: 30, type: 'platform' });
+    this.platforms.push({ x: 1500, y: 450, width: 200, height: 30, type: 'platform' });
+    this.platforms.push({ x: 1800, y: 380, width: 250, height: 30, type: 'platform' });
+    this.platforms.push({ x: 2100, y: 320, width: 200, height: 30, type: 'platform' });
+    this.platforms.push({ x: 2400, y: 400, width: 300, height: 100, type: 'platform' });
+    
+    // Coins
+    this.coins.push({ x: 520, y: 400, width: 30, height: 30, type: 'coin', collected: false, floatOffset: 0 });
+    this.coins.push({ x: 770, y: 330, width: 30, height: 30, type: 'coin', collected: false, floatOffset: 1 });
+    this.coins.push({ x: 1020, y: 270, width: 30, height: 30, type: 'coin', collected: false, floatOffset: 2 });
+    this.coins.push({ x: 1270, y: 350, width: 30, height: 30, type: 'coin', collected: false, floatOffset: 0.5 });
+    this.coins.push({ x: 1570, y: 400, width: 30, height: 30, type: 'coin', collected: false, floatOffset: 1.5 });
+    this.coins.push({ x: 1900, y: 330, width: 30, height: 30, type: 'coin', collected: false, floatOffset: 2.5 });
+    this.coins.push({ x: 2170, y: 270, width: 30, height: 30, type: 'coin', collected: false, floatOffset: 0.8 });
+    
+    // Enemies
+    this.enemies.push({ x: 750, y: 340, width: 40, height: 40, velocityX: 2, direction: 1, type: 'enemy' });
+    this.enemies.push({ x: 1550, y: 410, width: 40, height: 40, velocityX: 2, direction: 1, type: 'enemy' });
+    this.enemies.push({ x: 1850, y: 340, width: 40, height: 40, velocityX: 2, direction: -1, type: 'enemy' });
+    
+    // Goal
+    this.goal = { x: 2550, y: 320, width: 80, height: 80, type: 'goal' };
+  }
+
+  private setupEventListeners() {
+    window.addEventListener('keydown', (e) => {
+      this.keys[e.key] = true;
+      if (e.key === ' ' || e.key === 'ArrowUp') {
+        e.preventDefault();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      this.keys[e.key] = false;
+    });
+  }
+
+  private handleInput() {
+    if (this.keys['ArrowLeft']) {
+      this.player.velocityX = -this.MOVE_SPEED;
+      this.player.direction = 'left';
+    } else if (this.keys['ArrowRight']) {
+      this.player.velocityX = this.MOVE_SPEED;
+      this.player.direction = 'right';
+    } else {
+      this.player.velocityX *= this.FRICTION;
+    }
+
+    if ((this.keys[' '] || this.keys['ArrowUp']) && !this.player.isJumping) {
+      this.player.velocityY = this.JUMP_FORCE;
+      this.player.isJumping = true;
+    }
+  }
+
+  private update() {
+    this.handleInput();
+
+    // Apply gravity
+    this.player.velocityY += this.GRAVITY;
+
+    // Update player position
+    this.player.x += this.player.velocityX;
+    this.player.y += this.player.velocityY;
+
+    // Camera follows player
+    this.cameraX = this.player.x - this.canvas.width / 3;
+    if (this.cameraX < 0) this.cameraX = 0;
+
+    // Platform collision
+    this.player.isJumping = true;
+    for (const platform of this.platforms) {
+      if (this.checkCollision(this.player, platform)) {
+        if (this.player.velocityY > 0 && this.player.y + this.player.height - this.player.velocityY <= platform.y) {
+          this.player.y = platform.y - this.player.height;
+          this.player.velocityY = 0;
+          this.player.isJumping = false;
+        }
+      }
+    }
+
+    // Ground collision
+    if (this.player.y + this.player.height > this.canvas.height) {
+      this.player.y = this.canvas.height - this.player.height;
+      this.player.velocityY = 0;
+      this.player.isJumping = false;
+    }
+
+    // Coin collection
+    for (const coin of this.coins) {
+      if (!coin.collected && this.checkCollision(this.player, coin)) {
+        coin.collected = true;
+        this.score++;
+        this.config.onScoreUpdate(this.score);
+      }
+    }
+
+    // Enemy movement and collision
+    for (const enemy of this.enemies) {
+      enemy.x += enemy.velocityX * enemy.direction;
+      
+      // Bounce off platform edges
+      const onPlatform = this.platforms.find(p => 
+        enemy.x + enemy.width / 2 >= p.x && 
+        enemy.x + enemy.width / 2 <= p.x + p.width &&
+        Math.abs(enemy.y + enemy.height - p.y) < 5
+      );
+      
+      if (onPlatform) {
+        if (enemy.x <= onPlatform.x || enemy.x + enemy.width >= onPlatform.x + onPlatform.width) {
+          enemy.direction *= -1;
+        }
+      }
+
+      // Player-enemy collision (reset player)
+      if (this.checkCollision(this.player, enemy)) {
+        this.player.x = 100;
+        this.player.y = 100;
+        this.player.velocityX = 0;
+        this.player.velocityY = 0;
+      }
+    }
+
+    // Goal collision
+    if (this.goal && this.checkCollision(this.player, this.goal)) {
+      this.config.onGameWon();
+      this.stop();
+    }
+  }
+
+  private checkCollision(a: GameObject, b: GameObject): boolean {
+    return (
+      a.x < b.x + b.width &&
+      a.x + a.width > b.x &&
+      a.y < b.y + b.height &&
+      a.y + a.height > b.y
+    );
+  }
+
+  private render() {
+    // Clear canvas
+    this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+
+    // Draw background
+    if (this.images['background']) {
+      const bgX = -this.cameraX * 0.3;
+      this.ctx.drawImage(this.images['background'], bgX, 0, this.canvas.width * 2, this.canvas.height);
+    }
+
+    // Save context for camera
+    this.ctx.save();
+    this.ctx.translate(-this.cameraX, 0);
+
+    // Draw platforms
+    for (const platform of this.platforms) {
+      this.ctx.fillStyle = '#4ade80';
+      this.ctx.shadowColor = 'rgba(74, 222, 128, 0.3)';
+      this.ctx.shadowBlur = 10;
+      this.ctx.fillRect(platform.x, platform.y, platform.width, platform.height);
+      
+      // Platform top highlight
+      this.ctx.fillStyle = '#86efac';
+      this.ctx.fillRect(platform.x, platform.y, platform.width, 8);
+      this.ctx.shadowBlur = 0;
+    }
+
+    // Draw coins
+    const time = Date.now() / 1000;
+    for (const coin of this.coins) {
+      if (!coin.collected) {
+        const floatY = coin.y + Math.sin(time * 2 + coin.floatOffset) * 5;
+        if (this.images['coin']) {
+          this.ctx.save();
+          this.ctx.shadowColor = 'rgba(250, 204, 21, 0.8)';
+          this.ctx.shadowBlur = 20;
+          this.ctx.drawImage(this.images['coin'], coin.x - 5, floatY - 5, coin.width + 10, coin.height + 10);
+          this.ctx.restore();
+        }
+      }
+    }
+
+    // Draw enemies
+    for (const enemy of this.enemies) {
+      if (this.images['slime']) {
+        this.ctx.save();
+        if (enemy.direction < 0) {
+          this.ctx.scale(-1, 1);
+          this.ctx.drawImage(this.images['slime'], -enemy.x - enemy.width, enemy.y, enemy.width, enemy.height);
+        } else {
+          this.ctx.drawImage(this.images['slime'], enemy.x, enemy.y, enemy.width, enemy.height);
+        }
+        this.ctx.restore();
+      }
+    }
+
+    // Draw goal
+    if (this.goal && this.images['portal']) {
+      this.ctx.save();
+      this.ctx.shadowColor = 'rgba(168, 85, 247, 0.8)';
+      this.ctx.shadowBlur = 30;
+      const portalScale = 1 + Math.sin(time * 3) * 0.05;
+      const scaledWidth = this.goal.width * portalScale;
+      const scaledHeight = this.goal.height * portalScale;
+      this.ctx.drawImage(
+        this.images['portal'],
+        this.goal.x - (scaledWidth - this.goal.width) / 2,
+        this.goal.y - (scaledHeight - this.goal.height) / 2,
+        scaledWidth,
+        scaledHeight
+      );
+      this.ctx.restore();
+    }
+
+    // Draw player
+    if (this.images['player']) {
+      this.ctx.save();
+      if (this.player.direction === 'left') {
+        this.ctx.scale(-1, 1);
+        this.ctx.drawImage(this.images['player'], -this.player.x - this.player.width, this.player.y, this.player.width, this.player.height);
+      } else {
+        this.ctx.drawImage(this.images['player'], this.player.x, this.player.y, this.player.width, this.player.height);
+      }
+      this.ctx.restore();
+    }
+
+    // Restore context
+    this.ctx.restore();
+  }
+
+  private gameLoop = () => {
+    this.update();
+    this.render();
+    this.animationId = requestAnimationFrame(this.gameLoop);
+  };
+
+  start() {
+    if (!this.animationId) {
+      this.gameLoop();
+    }
+  }
+
+  stop() {
+    if (this.animationId) {
+      cancelAnimationFrame(this.animationId);
+      this.animationId = null;
+    }
+  }
+
+  restart() {
+    this.player.x = 100;
+    this.player.y = 100;
+    this.player.velocityX = 0;
+    this.player.velocityY = 0;
+    this.score = 0;
+    this.cameraX = 0;
+    
+    for (const coin of this.coins) {
+      coin.collected = false;
+    }
+    
+    this.config.onScoreUpdate(0);
+    this.start();
+  }
+}
