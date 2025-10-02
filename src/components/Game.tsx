@@ -14,6 +14,16 @@ export const Game = () => {
   const [isGameWon, setIsGameWon] = useState(false);
   const [isGameOver, setIsGameOver] = useState(false);
   const [isGameStarted, setIsGameStarted] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
+
+  useEffect(() => {
+    const checkMobile = () => {
+      setIsMobile(window.innerWidth < 768 || 'ontouchstart' in window);
+    };
+    checkMobile();
+    window.addEventListener('resize', checkMobile);
+    return () => window.removeEventListener('resize', checkMobile);
+  }, []);
 
   useEffect(() => {
     if (!canvasRef.current || !isGameStarted) return;
@@ -150,8 +160,44 @@ export const Game = () => {
         ref={canvasRef}
         width={1200}
         height={600}
-        className="border-4 border-border rounded-2xl shadow-2xl"
+        className="border-4 border-border rounded-2xl shadow-2xl max-w-full h-auto"
+        style={{ 
+          touchAction: 'none',
+          maxHeight: isMobile ? '50vh' : 'auto'
+        }}
       />
+
+      {/* Mobile Touch Controls */}
+      {isMobile && (
+        <div className="absolute bottom-8 left-0 right-0 z-10 flex justify-between px-8">
+          <div className="flex gap-4">
+            <button
+              onTouchStart={() => gameEngineRef.current?.setTouchControl('left', true)}
+              onTouchEnd={() => gameEngineRef.current?.setTouchControl('left', false)}
+              className="w-20 h-20 rounded-full bg-primary/80 backdrop-blur-sm text-4xl flex items-center justify-center active:scale-95 transition-transform"
+              style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.4)' }}
+            >
+              ←
+            </button>
+            <button
+              onTouchStart={() => gameEngineRef.current?.setTouchControl('right', true)}
+              onTouchEnd={() => gameEngineRef.current?.setTouchControl('right', false)}
+              className="w-20 h-20 rounded-full bg-primary/80 backdrop-blur-sm text-4xl flex items-center justify-center active:scale-95 transition-transform"
+              style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.4)' }}
+            >
+              →
+            </button>
+          </div>
+          <button
+            onTouchStart={() => gameEngineRef.current?.setTouchControl('jump', true)}
+            onTouchEnd={() => gameEngineRef.current?.setTouchControl('jump', false)}
+            className="w-20 h-20 rounded-full bg-accent/80 backdrop-blur-sm text-3xl font-bold flex items-center justify-center active:scale-95 transition-transform"
+            style={{ boxShadow: '0 4px 20px hsl(var(--accent) / 0.4)' }}
+          >
+            ↑
+          </button>
+        </div>
+      )}
 
       {/* Game Over Screen */}
       {isGameOver && (

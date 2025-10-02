@@ -37,6 +37,7 @@ export class GameEngine {
   private animationId: number | null = null;
   private keys: { [key: string]: boolean } = {};
   private images: { [key: string]: HTMLImageElement } = {};
+  private touchControls = { left: false, right: false, jump: false };
   
   // Game state
   private player: Player;
@@ -138,20 +139,25 @@ export class GameEngine {
   }
 
   private handleInput() {
-    if (this.keys['ArrowLeft']) {
+    if (this.keys['ArrowLeft'] || this.touchControls.left) {
       this.player.velocityX = -this.MOVE_SPEED;
       this.player.direction = 'left';
-    } else if (this.keys['ArrowRight']) {
+    } else if (this.keys['ArrowRight'] || this.touchControls.right) {
       this.player.velocityX = this.MOVE_SPEED;
       this.player.direction = 'right';
     } else {
       this.player.velocityX *= this.FRICTION;
     }
 
-    if ((this.keys[' '] || this.keys['ArrowUp']) && !this.player.isJumping) {
+    if ((this.keys[' '] || this.keys['ArrowUp'] || this.touchControls.jump) && !this.player.isJumping) {
       this.player.velocityY = this.JUMP_FORCE;
       this.player.isJumping = true;
+      this.touchControls.jump = false; // Reset jump to prevent continuous jumping
     }
+  }
+
+  setTouchControl(control: 'left' | 'right' | 'jump', active: boolean) {
+    this.touchControls[control] = active;
   }
 
   private update() {

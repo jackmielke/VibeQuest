@@ -1,0 +1,19 @@
+{
+  "name": "Sky Explorer - Platformer Adventure",
+  "short_name": "Sky Explorer",
+  "description": "A whimsical 2D platformer adventure game",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0F172A",
+  "theme_color": "#8B5CF6",
+  "orientation": "landscape",
+  "icons": [
+    {
+      "src": "/favicon.ico",
+      "sizes": "64x64 32x32 24x24 16x16",
+      "type": "image/x-icon"
+    }
+  ],
+  "categories": ["games", "entertainment"],
+  "screenshots": []
+}
