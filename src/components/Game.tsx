@@ -55,19 +55,47 @@ export const Game = () => {
 
   if (!isGameStarted) {
     return (
-      <div className="fixed inset-0 flex items-center justify-center bg-gradient-to-b from-game-sky-start to-game-sky-end">
-        <div className="text-center space-y-8 animate-[bounce-in_0.6s_ease-out]">
-          <h1 className="text-7xl font-bold text-primary drop-shadow-lg" style={{ textShadow: '4px 4px 0 rgba(0,0,0,0.1)' }}>
-            Sky Explorer
-          </h1>
-          <p className="text-2xl text-foreground/80 max-w-md mx-auto px-4">
-            Help the robot explorer collect Vibe Coins and reach the magical portal!
+      <div className="fixed inset-0 flex items-center justify-center bg-gradient-to-b from-game-sky-start to-game-sky-end overflow-hidden">
+        {/* Animated background elements */}
+        <div className="absolute inset-0 overflow-hidden">
+          <div className="absolute top-20 left-10 w-32 h-32 bg-primary/20 rounded-full blur-3xl animate-pulse" />
+          <div className="absolute top-40 right-20 w-40 h-40 bg-accent/20 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1s' }} />
+          <div className="absolute bottom-20 left-1/4 w-36 h-36 bg-primary/20 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '2s' }} />
+          <div className="absolute bottom-40 right-1/3 w-44 h-44 bg-accent/20 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1.5s' }} />
+        </div>
+        
+        <div className="text-center space-y-8 animate-[bounce-in_0.6s_ease-out] relative z-10">
+          <div className="relative">
+            <h1 className="text-8xl font-bold text-primary drop-shadow-lg animate-[bounce-in_0.8s_ease-out]" 
+                style={{ 
+                  textShadow: '0 0 40px hsl(var(--primary) / 0.5), 4px 4px 0 rgba(0,0,0,0.1)',
+                  animation: 'bounce-in 0.8s ease-out, pulse 3s ease-in-out infinite'
+                }}>
+              Sky Explorer
+            </h1>
+            <div className="absolute -top-4 -right-4 text-6xl animate-[coin-spin_3s_ease-in-out_infinite]">✨</div>
+            <div className="absolute -bottom-4 -left-4 text-6xl animate-[coin-spin_3s_ease-in-out_infinite]" style={{ animationDelay: '1.5s' }}>🚀</div>
+          </div>
+          
+          <p className="text-3xl text-foreground/90 max-w-md mx-auto px-4 font-semibold animate-fade-in"
+             style={{ textShadow: '2px 2px 4px rgba(0,0,0,0.1)' }}>
+            Help the robot explorer collect Vibe Coins<br />and reach the magical portal!
           </p>
-          <div className="space-y-4">
-            <button onClick={handleStart} className="game-button text-xl">
-              Start Adventure
+          
+          <div className="space-y-6 pt-4">
+            <button 
+              onClick={handleStart} 
+              className="game-button text-2xl px-12 py-4 transform hover:scale-110 transition-all duration-300"
+              style={{ 
+                boxShadow: '0 10px 40px hsl(var(--primary) / 0.4), 0 0 20px hsl(var(--primary) / 0.3)',
+                animation: 'pulse 2s ease-in-out infinite'
+              }}>
+              🎮 Start Adventure
             </button>
-            <div className="text-foreground/60 space-y-2">
+            
+            <div className="text-foreground/70 space-y-3 text-lg bg-card/40 backdrop-blur-sm rounded-2xl px-8 py-4 inline-block"
+                 style={{ boxShadow: '0 4px 20px rgba(0,0,0,0.1)' }}>
+              <p className="font-semibold">⌨️ Controls</p>
               <p>← → Arrow Keys to Move</p>
               <p>Space or ↑ to Jump</p>
             </div>
