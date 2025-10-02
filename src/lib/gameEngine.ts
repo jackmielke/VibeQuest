@@ -1,6 +1,8 @@
 interface GameConfig {
   onScoreUpdate: (score: number) => void;
   onGameWon: () => void;
+  onLifeLost: (livesRemaining: number) => void;
+  onGameOver: () => void;
 }
 
 interface GameObject {
@@ -44,6 +46,9 @@ export class GameEngine {
   private goal: GameObject | null = null;
   private score = 0;
   private cameraX = 0;
+  private lives = 3;
+  private isInvulnerable = false;
+  private invulnerabilityTimer = 0;
   
   // Constants
   private readonly GRAVITY = 0.6;
@@ -208,12 +213,9 @@ export class GameEngine {
         }
       }
 
-      // Player-enemy collision (reset player)
-      if (this.checkCollision(this.player, enemy)) {
-        this.player.x = 100;
-        this.player.y = 100;
-        this.player.velocityX = 0;
-        this.player.velocityY = 0;
+      // Player-enemy collision
+      if (this.checkCollision(this.player, enemy) && !this.isInvulnerable) {
+        this.loseLife();
       }
     }
 
@@ -221,6 +223,32 @@ export class GameEngine {
     if (this.goal && this.checkCollision(this.player, this.goal)) {
       this.config.onGameWon();
       this.stop();
+    }
+
+    // Update invulnerability
+    if (this.isInvulnerable) {
+      this.invulnerabilityTimer--;
+      if (this.invulnerabilityTimer <= 0) {
+        this.isInvulnerable = false;
+      }
+    }
+  }
+
+  private loseLife() {
+    this.lives--;
+    this.config.onLifeLost(this.lives);
+    
+    if (this.lives <= 0) {
+      this.config.onGameOver();
+      this.stop();
+    } else {
+      // Respawn with invulnerability
+      this.player.x = 100;
+      this.player.y = 100;
+      this.player.velocityX = 0;
+      this.player.velocityY = 0;
+      this.isInvulnerable = true;
+      this.invulnerabilityTimer = 120; // 2 seconds at 60fps
     }
   }
 
@@ -307,9 +335,15 @@ export class GameEngine {
       this.ctx.restore();
     }
 
-    // Draw player
+    // Draw player (with flashing effect when invulnerable)
     if (this.images['player']) {
       this.ctx.save();
+      
+      // Flash effect during invulnerability
+      if (this.isInvulnerable && Math.floor(this.invulnerabilityTimer / 10) % 2 === 0) {
+        this.ctx.globalAlpha = 0.5;
+      }
+      
       if (this.player.direction === 'left') {
         this.ctx.scale(-1, 1);
         this.ctx.drawImage(this.images['player'], -this.player.x - this.player.width, this.player.y, this.player.width, this.player.height);
@@ -349,12 +383,16 @@ export class GameEngine {
     this.player.velocityY = 0;
     this.score = 0;
     this.cameraX = 0;
+    this.lives = 3;
+    this.isInvulnerable = false;
+    this.invulnerabilityTimer = 0;
     
     for (const coin of this.coins) {
       coin.collected = false;
     }
     
     this.config.onScoreUpdate(0);
+    this.config.onLifeLost(3);
     this.start();
   }
 }

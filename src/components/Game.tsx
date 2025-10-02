@@ -10,7 +10,9 @@ export const Game = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const gameEngineRef = useRef<GameEngine | null>(null);
   const [score, setScore] = useState(0);
+  const [lives, setLives] = useState(3);
   const [isGameWon, setIsGameWon] = useState(false);
+  const [isGameOver, setIsGameOver] = useState(false);
   const [isGameStarted, setIsGameStarted] = useState(false);
 
   useEffect(() => {
@@ -20,6 +22,8 @@ export const Game = () => {
     const game = new GameEngine(canvas, {
       onScoreUpdate: setScore,
       onGameWon: () => setIsGameWon(true),
+      onLifeLost: setLives,
+      onGameOver: () => setIsGameOver(true),
     });
 
     // Load all sprites
@@ -43,7 +47,9 @@ export const Game = () => {
 
   const handleRestart = () => {
     setIsGameWon(false);
+    setIsGameOver(false);
     setScore(0);
+    setLives(3);
     if (gameEngineRef.current) {
       gameEngineRef.current.restart();
     }
@@ -107,8 +113,24 @@ export const Game = () => {
 
   return (
     <div className="fixed inset-0 flex flex-col items-center justify-center bg-gradient-to-b from-game-sky-start to-game-sky-end overflow-hidden">
-      {/* Score Display */}
+      {/* Lives Display */}
       <div className="absolute top-4 left-4 z-10 bg-card/80 backdrop-blur-sm rounded-2xl px-6 py-3" style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.15)' }}>
+        <div className="flex items-center gap-3">
+          <div className="flex gap-1">
+            {[...Array(3)].map((_, i) => (
+              <span key={i} className="text-3xl" style={{ 
+                filter: i < lives ? 'none' : 'grayscale(100%) opacity(0.3)',
+                transition: 'filter 0.3s ease'
+              }}>
+                ❤️
+              </span>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Score Display */}
+      <div className="absolute top-4 left-48 z-10 bg-card/80 backdrop-blur-sm rounded-2xl px-6 py-3" style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.15)' }}>
         <div className="flex items-center gap-3">
           <span className="text-3xl">😊</span>
           <div>
@@ -130,6 +152,22 @@ export const Game = () => {
         height={600}
         className="border-4 border-border rounded-2xl shadow-2xl"
       />
+
+      {/* Game Over Screen */}
+      {isGameOver && (
+        <div className="absolute inset-0 flex items-center justify-center bg-secondary/80 backdrop-blur-md z-20">
+          <div className="text-center space-y-6 bg-card rounded-3xl p-12 animate-[bounce-in_0.6s_ease-out]" style={{ boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }}>
+            <div className="text-8xl">💔</div>
+            <h2 className="text-5xl font-bold text-destructive">Game Over!</h2>
+            <p className="text-2xl text-foreground/80">
+              You collected <span className="text-accent font-bold">{score}</span> Vibe Coins!
+            </p>
+            <button onClick={handleRestart} className="game-button text-xl">
+              Try Again
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Win Screen */}
       {isGameWon && (
