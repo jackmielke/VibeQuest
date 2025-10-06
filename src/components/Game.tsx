@@ -298,15 +298,19 @@ export const Game = () => {
                 </button>
               </div>
             ) : (
-              <div className="space-y-4">
+              <div className="space-y-4" onKeyDown={(e) => e.stopPropagation()}>
                 <input
                   type="text"
                   value={playerName}
                   onChange={(e) => setPlayerName(e.target.value)}
                   placeholder="Enter your name"
-                  className="w-full px-4 py-3 rounded-lg bg-background border-2 border-primary/20 focus:border-primary outline-none text-lg"
+                  className="w-full px-4 py-3 rounded-lg bg-background border-2 border-primary/20 focus:border-primary outline-none text-lg pointer-events-auto"
                   maxLength={20}
-                  onKeyDown={(e) => e.key === 'Enter' && handleSubmitScore()}
+                  onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === 'Enter') handleSubmitScore();
+                  }}
+                  autoFocus
                 />
                 <div className="flex gap-2">
                   <button 
