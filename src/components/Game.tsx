@@ -133,50 +133,25 @@ export const Game = () => {
 
   if (!isGameStarted) {
     return (
-      <div className="fixed inset-0 flex items-center justify-center bg-gradient-to-b from-game-sky-start to-game-sky-end overflow-hidden">
+      <div className="fixed inset-0 bg-gradient-to-b from-game-sky-start to-game-sky-end overflow-hidden">
         {/* Animated background elements */}
-        <div className="absolute inset-0 overflow-hidden">
+        <div className="absolute inset-0 overflow-hidden -z-10">
           <div className="absolute top-20 left-10 w-32 h-32 bg-primary/20 rounded-full blur-3xl animate-pulse" />
           <div className="absolute top-40 right-20 w-40 h-40 bg-accent/20 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1s' }} />
           <div className="absolute bottom-20 left-1/4 w-36 h-36 bg-primary/20 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '2s' }} />
           <div className="absolute bottom-40 right-1/3 w-44 h-44 bg-accent/20 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1.5s' }} />
         </div>
-        
-        <div className="text-center space-y-8 relative z-10">
-          <div>
-            <h1 className="text-8xl font-bold text-primary">
-              Sky Explorer
-            </h1>
-          </div>
-          
-          <p className="text-2xl text-foreground/80 max-w-md mx-auto px-4">
-            Collect Vibe Coins and reach the portal
-          </p>
-          
-          <div className="space-y-6 pt-4">
-            <button 
-              onClick={handleStart} 
-              className="game-button text-2xl px-12 py-4 hover:scale-105 transition-transform">
-              Start Game
-            </button>
-            
-            <div className="text-foreground/70 space-y-2 text-base bg-card/60 rounded-lg px-6 py-3 inline-block">
-              <p className="font-medium">Controls</p>
-              <p>Arrow Keys to Move • Space to Jump</p>
-            </div>
-          </div>
-        </div>
 
         {/* Leaderboard */}
         {leaderboard.length > 0 && (
-          <div className="absolute right-8 top-1/2 -translate-y-1/2 z-10 bg-card/80 backdrop-blur-sm rounded-2xl p-6 w-80" style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.15)' }}>
+          <div className="absolute right-8 top-1/2 -translate-y-1/2 z-0 bg-card/80 backdrop-blur-sm rounded-2xl p-6 w-80" style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.15)' }}>
             <h3 className="text-2xl font-bold text-primary mb-4 text-center">🏆 Leaderboard</h3>
             <div className="space-y-2">
               {leaderboard.map((entry, index) => (
                 <div key={index} className="flex items-center justify-between bg-background/50 rounded-lg px-4 py-2">
                   <div className="flex items-center gap-3">
                     <span className="text-lg font-bold text-muted-foreground w-6">{index + 1}.</span>
-                    <span className="text-foreground font-medium">{entry.name}</span>
+                    <span className="text-foreground font-medium truncate max-w-[140px]">{entry.name}</span>
                   </div>
                   <span className="text-primary font-bold">{formatTime(entry.time)}</span>
                 </div>
@@ -184,6 +159,33 @@ export const Game = () => {
             </div>
           </div>
         )}
+        
+        {/* Main content */}
+        <div className="absolute inset-0 flex items-center justify-center z-10">
+          <div className="text-center space-y-12 px-4">
+            <div className="space-y-4">
+              <h1 className="text-7xl md:text-8xl font-bold text-primary drop-shadow-lg">
+                Sky Explorer
+              </h1>
+              <p className="text-xl md:text-2xl text-foreground/80 max-w-md mx-auto">
+                Collect Vibe Coins and reach the portal as fast as you can!
+              </p>
+            </div>
+            
+            <div className="flex flex-col items-center gap-6">
+              <button 
+                onClick={handleStart} 
+                className="game-button text-2xl px-16 py-5 hover:scale-105 transition-transform shadow-lg">
+                Start Game
+              </button>
+              
+              <div className="text-foreground/70 text-base bg-card/60 backdrop-blur-sm rounded-xl px-8 py-4 inline-block">
+                <p className="font-semibold mb-2">Controls</p>
+                <p className="text-sm">Arrow Keys to Move • Space to Jump</p>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     );
   }
