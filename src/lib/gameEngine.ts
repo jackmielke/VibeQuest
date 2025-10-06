@@ -50,12 +50,13 @@ export class GameEngine {
   private lives = 3;
   private isInvulnerable = false;
   private invulnerabilityTimer = 0;
+  private lastTime = 0;
   
-  // Constants
-  private readonly GRAVITY = 0.6;
-  private readonly JUMP_FORCE = -15;
-  private readonly MOVE_SPEED = 5;
-  private readonly FRICTION = 0.8;
+  // Constants (per second, not per frame)
+  private readonly GRAVITY = 1000;
+  private readonly JUMP_FORCE = -500;
+  private readonly MOVE_SPEED = 300;
+  private readonly FRICTION = 0.85;
 
   constructor(canvas: HTMLCanvasElement, config: GameConfig) {
     this.canvas = canvas;
@@ -138,7 +139,7 @@ export class GameEngine {
     });
   }
 
-  private handleInput() {
+  private handleInput(deltaTime: number) {
     if (this.keys['ArrowLeft'] || this.touchControls.left) {
       this.player.velocityX = -this.MOVE_SPEED;
       this.player.direction = 'left';
@@ -146,7 +147,7 @@ export class GameEngine {
       this.player.velocityX = this.MOVE_SPEED;
       this.player.direction = 'right';
     } else {
-      this.player.velocityX *= this.FRICTION;
+      this.player.velocityX *= Math.pow(this.FRICTION, deltaTime * 60);
     }
 
     if ((this.keys[' '] || this.keys['ArrowUp'] || this.touchControls.jump) && !this.player.isJumping) {
@@ -160,15 +161,15 @@ export class GameEngine {
     this.touchControls[control] = active;
   }
 
-  private update() {
-    this.handleInput();
+  private update(deltaTime: number) {
+    this.handleInput(deltaTime);
 
     // Apply gravity
-    this.player.velocityY += this.GRAVITY;
+    this.player.velocityY += this.GRAVITY * deltaTime;
 
     // Update player position
-    this.player.x += this.player.velocityX;
-    this.player.y += this.player.velocityY;
+    this.player.x += this.player.velocityX * deltaTime;
+    this.player.y += this.player.velocityY * deltaTime;
 
     // Camera follows player
     this.cameraX = this.player.x - this.canvas.width / 3;
@@ -204,7 +205,7 @@ export class GameEngine {
 
     // Enemy movement and collision
     for (const enemy of this.enemies) {
-      enemy.x += enemy.velocityX * enemy.direction;
+      enemy.x += enemy.velocityX * enemy.direction * deltaTime * 60;
       
       // Bounce off platform edges
       const onPlatform = this.platforms.find(p => 
@@ -233,7 +234,7 @@ export class GameEngine {
 
     // Update invulnerability
     if (this.isInvulnerable) {
-      this.invulnerabilityTimer--;
+      this.invulnerabilityTimer -= deltaTime * 1000;
       if (this.invulnerabilityTimer <= 0) {
         this.isInvulnerable = false;
       }
@@ -254,7 +255,7 @@ export class GameEngine {
       this.player.velocityX = 0;
       this.player.velocityY = 0;
       this.isInvulnerable = true;
-      this.invulnerabilityTimer = 120; // 2 seconds at 60fps
+      this.invulnerabilityTimer = 2000; // 2 seconds
     }
   }
 
@@ -363,15 +364,20 @@ export class GameEngine {
     this.ctx.restore();
   }
 
-  private gameLoop = () => {
-    this.update();
+  private gameLoop = (currentTime: number) => {
+    if (!this.lastTime) this.lastTime = currentTime;
+    const deltaTime = Math.min((currentTime - this.lastTime) / 1000, 0.1); // Cap at 100ms to prevent large jumps
+    this.lastTime = currentTime;
+    
+    this.update(deltaTime);
     this.render();
     this.animationId = requestAnimationFrame(this.gameLoop);
   };
 
   start() {
     if (!this.animationId) {
-      this.gameLoop();
+      this.lastTime = 0;
+      this.gameLoop(0);
     }
   }
 
