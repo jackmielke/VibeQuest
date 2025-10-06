@@ -80,27 +80,57 @@ export const Game = () => {
           <div className="absolute bottom-40 right-1/3 w-44 h-44 bg-accent/20 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1.5s' }} />
         </div>
         
-        <div className="text-center space-y-8 relative z-10">
-          <div>
-            <h1 className="text-8xl font-bold text-primary">
+        <div className="flex items-center justify-center gap-12 max-w-6xl mx-auto relative z-10">
+          {/* Hero Image Section */}
+          <div className="flex-1 relative">
+            <div className="relative w-full aspect-square max-w-md mx-auto">
+              <img 
+                src={robotSprite} 
+                alt="Robot Explorer" 
+                className="absolute bottom-0 left-1/2 -translate-x-1/2 w-48 h-48 object-contain pixelated"
+                style={{ imageRendering: 'pixelated' }}
+              />
+              <img 
+                src={coinSprite} 
+                alt="Vibe Coin" 
+                className="absolute top-12 right-12 w-20 h-20 object-contain pixelated animate-[bounce_2s_ease-in-out_infinite]"
+                style={{ imageRendering: 'pixelated' }}
+              />
+              <img 
+                src={slimeSprite} 
+                alt="Slime Enemy" 
+                className="absolute bottom-12 left-12 w-16 h-16 object-contain pixelated"
+                style={{ imageRendering: 'pixelated' }}
+              />
+              <img 
+                src={portalSprite} 
+                alt="Goal Portal" 
+                className="absolute top-24 left-8 w-24 h-24 object-contain pixelated animate-pulse"
+                style={{ imageRendering: 'pixelated' }}
+              />
+            </div>
+          </div>
+
+          {/* Content Section */}
+          <div className="flex-1 text-left space-y-6">
+            <h1 className="text-7xl font-bold text-primary leading-tight">
               Sky Explorer
             </h1>
-          </div>
-          
-          <p className="text-2xl text-foreground/80 max-w-md mx-auto px-4">
-            Collect Vibe Coins and reach the portal
-          </p>
-          
-          <div className="space-y-6 pt-4">
-            <button 
-              onClick={handleStart} 
-              className="game-button text-2xl px-12 py-4 hover:scale-105 transition-transform">
-              Start Game
-            </button>
             
-            <div className="text-foreground/70 space-y-2 text-base bg-card/60 rounded-lg px-6 py-3 inline-block">
-              <p className="font-medium">Controls</p>
-              <p>Arrow Keys to Move • Space to Jump</p>
+            <p className="text-xl text-foreground/80">
+              Collect Vibe Coins and reach the portal
+            </p>
+            
+            <div className="space-y-4 pt-2">
+              <button 
+                onClick={handleStart} 
+                className="game-button text-xl px-10 py-3 hover:scale-105 transition-transform">
+                Start Game
+              </button>
+              
+              <div className="text-foreground/70 text-sm bg-card/60 rounded-lg px-4 py-2 inline-block">
+                <p className="font-medium">Arrow Keys • Space to Jump</p>
+              </div>
             </div>
           </div>
         </div>
