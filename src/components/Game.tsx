@@ -37,8 +37,11 @@ export const Game = () => {
     const game = new GameEngine(canvas, {
       onScoreUpdate: setScore,
       onGameWon: () => {
+        if (startTime) {
+          const completionTime = Math.floor((Date.now() - startTime) / 1000);
+          setFinalTime(completionTime);
+        }
         setIsGameWon(true);
-        setFinalTime(elapsedTime);
       },
       onLifeLost: setLives,
       onGameOver: () => setIsGameOver(true),
