@@ -195,7 +195,7 @@ export const Game = () => {
             <span className="text-3xl">⏱️</span>
             <div>
               <p className="text-sm text-muted-foreground">Time</p>
-              <p className="text-2xl font-bold text-primary">{formatTime(elapsedTime)}</p>
+              <p className="text-2xl font-bold text-primary">{formatTime(isGameWon ? finalTime : elapsedTime)}</p>
             </div>
           </div>
         </div>
