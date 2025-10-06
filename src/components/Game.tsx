@@ -20,6 +20,7 @@ export const Game = () => {
   const [finalTime, setFinalTime] = useState(0);
   const [playerName, setPlayerName] = useState('');
   const [showNameInput, setShowNameInput] = useState(false);
+  const [leaderboard, setLeaderboard] = useState<Array<{name: string, time: number, score: number, date: string}>>([]);
 
   useEffect(() => {
     const checkMobile = () => {
@@ -28,6 +29,16 @@ export const Game = () => {
     checkMobile();
     window.addEventListener('resize', checkMobile);
     return () => window.removeEventListener('resize', checkMobile);
+  }, []);
+
+  useEffect(() => {
+    const loadLeaderboard = () => {
+      const stored = JSON.parse(localStorage.getItem('leaderboard') || '[]');
+      setLeaderboard(stored);
+    };
+    loadLeaderboard();
+    window.addEventListener('storage', loadLeaderboard);
+    return () => window.removeEventListener('storage', loadLeaderboard);
   }, []);
 
   useEffect(() => {
@@ -115,7 +126,7 @@ export const Game = () => {
       existingLeaderboard.push(leaderboardEntry);
       existingLeaderboard.sort((a: any, b: any) => a.time - b.time);
       localStorage.setItem('leaderboard', JSON.stringify(existingLeaderboard.slice(0, 10)));
-      
+      setLeaderboard(existingLeaderboard.slice(0, 10));
       setShowNameInput(false);
     }
   };
@@ -155,6 +166,24 @@ export const Game = () => {
             </div>
           </div>
         </div>
+
+        {/* Leaderboard */}
+        {leaderboard.length > 0 && (
+          <div className="absolute right-8 top-1/2 -translate-y-1/2 z-10 bg-card/80 backdrop-blur-sm rounded-2xl p-6 w-80" style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.15)' }}>
+            <h3 className="text-2xl font-bold text-primary mb-4 text-center">🏆 Leaderboard</h3>
+            <div className="space-y-2">
+              {leaderboard.map((entry, index) => (
+                <div key={index} className="flex items-center justify-between bg-background/50 rounded-lg px-4 py-2">
+                  <div className="flex items-center gap-3">
+                    <span className="text-lg font-bold text-muted-foreground w-6">{index + 1}.</span>
+                    <span className="text-foreground font-medium">{entry.name}</span>
+                  </div>
+                  <span className="text-primary font-bold">{formatTime(entry.time)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     );
   }
