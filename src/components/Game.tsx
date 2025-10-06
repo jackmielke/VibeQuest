@@ -189,14 +189,24 @@ export const Game = () => {
       </div>
 
       {/* Timer Display */}
-      <div className="absolute top-4 right-4 z-10 bg-card/80 backdrop-blur-sm rounded-2xl px-6 py-3" style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.15)' }}>
-        <div className="flex items-center gap-3">
-          <span className="text-3xl">⏱️</span>
-          <div>
-            <p className="text-sm text-muted-foreground">Time</p>
-            <p className="text-2xl font-bold text-primary">{formatTime(elapsedTime)}</p>
+      <div className="absolute top-4 right-4 z-10 flex gap-2">
+        <div className="bg-card/80 backdrop-blur-sm rounded-2xl px-6 py-3" style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.15)' }}>
+          <div className="flex items-center gap-3">
+            <span className="text-3xl">⏱️</span>
+            <div>
+              <p className="text-sm text-muted-foreground">Time</p>
+              <p className="text-2xl font-bold text-primary">{formatTime(elapsedTime)}</p>
+            </div>
           </div>
         </div>
+        <button
+          onClick={handleRestart}
+          className="bg-card/80 backdrop-blur-sm rounded-2xl px-4 hover:bg-card transition-colors flex items-center justify-center"
+          style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.15)' }}
+          title="Restart Game"
+        >
+          <span className="text-2xl">🔄</span>
+        </button>
       </div>
 
       {/* Canvas */}
