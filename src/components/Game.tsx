@@ -5,6 +5,7 @@ import coinSprite from '@/assets/vibe-coin.png';
 import slimeSprite from '@/assets/slime-enemy.png';
 import portalSprite from '@/assets/goal-portal.png';
 import skyBackground from '@/assets/sky-background.png';
+import landingBackground from '@/assets/landing-background.png';
 
 export const Game = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -133,23 +134,23 @@ export const Game = () => {
 
   if (!isGameStarted) {
     return (
-      <div className="fixed inset-0 bg-gradient-to-b from-game-sky-start to-game-sky-end overflow-y-auto">
-        {/* Animated background elements */}
-        <div className="absolute inset-0 overflow-hidden -z-10">
-          <div className="absolute top-20 left-10 w-32 h-32 bg-primary/20 rounded-full blur-3xl animate-pulse" />
-          <div className="absolute top-40 right-20 w-40 h-40 bg-accent/20 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1s' }} />
-          <div className="absolute bottom-20 left-1/4 w-36 h-36 bg-primary/20 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '2s' }} />
-          <div className="absolute bottom-40 right-1/3 w-44 h-44 bg-accent/20 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1.5s' }} />
-        </div>
-
+      <div 
+        className="fixed inset-0 overflow-y-auto"
+        style={{
+          backgroundImage: `url(${landingBackground})`,
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+          backgroundRepeat: 'no-repeat'
+        }}
+      >
         <div className="min-h-screen flex flex-col items-center justify-center py-12 px-4 relative z-10">
-          {/* Hero Section */}
-          <div className="text-center space-y-8 mb-16">
+          {/* Hero Section with Glassmorphic Box */}
+          <div className="text-center space-y-8 mb-16 bg-white/10 backdrop-blur-xl border border-white/20 rounded-3xl p-8 md:p-12 shadow-2xl">
             <div className="space-y-4">
-              <h1 className="text-6xl md:text-8xl font-bold text-primary drop-shadow-lg">
+              <h1 className="text-6xl md:text-8xl font-bold text-white drop-shadow-2xl">
                 Sky Explorer
               </h1>
-              <p className="text-lg md:text-2xl text-foreground/80 max-w-md mx-auto">
+              <p className="text-lg md:text-2xl text-white/90 max-w-md mx-auto drop-shadow-lg">
                 Collect Vibe Coins and reach the portal as fast as you can!
               </p>
             </div>
@@ -161,25 +162,25 @@ export const Game = () => {
                 Start Game
               </button>
               
-              <div className="text-foreground/70 text-sm md:text-base bg-card/60 backdrop-blur-sm rounded-xl px-6 md:px-8 py-3 md:py-4">
-                <p className="font-semibold mb-1">Controls</p>
+              <div className="text-white/80 text-sm md:text-base bg-white/10 backdrop-blur-md rounded-xl px-6 md:px-8 py-3 md:py-4 border border-white/20">
+                <p className="font-semibold mb-1 text-white">Controls</p>
                 <p className="text-xs md:text-sm">Arrow Keys to Move • Space to Jump</p>
               </div>
             </div>
           </div>
 
-          {/* Leaderboard */}
+          {/* Leaderboard with Glassmorphic Box */}
           {leaderboard.length > 0 && (
-            <div className="w-full max-w-md bg-card/80 backdrop-blur-sm rounded-2xl p-6 md:p-8" style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.15)' }}>
-              <h3 className="text-2xl md:text-3xl font-bold text-primary mb-6 text-center">🏆 Leaderboard</h3>
+            <div className="w-full max-w-md bg-white/10 backdrop-blur-xl border border-white/20 rounded-3xl p-6 md:p-8 shadow-2xl">
+              <h3 className="text-2xl md:text-3xl font-bold text-white mb-6 text-center drop-shadow-lg">🏆 Leaderboard</h3>
               <div className="space-y-2">
                 {leaderboard.map((entry, index) => (
-                  <div key={index} className="flex items-center justify-between bg-background/50 rounded-lg px-4 py-3 hover:bg-background/70 transition-colors">
+                  <div key={index} className="flex items-center justify-between bg-white/10 backdrop-blur-md rounded-lg px-4 py-3 hover:bg-white/20 transition-colors border border-white/10">
                     <div className="flex items-center gap-3 flex-1 min-w-0">
-                      <span className="text-base md:text-lg font-bold text-muted-foreground w-8">{index + 1}.</span>
-                      <span className="text-sm md:text-base text-foreground font-medium truncate">{entry.name}</span>
+                      <span className="text-base md:text-lg font-bold text-white/70 w-8">{index + 1}.</span>
+                      <span className="text-sm md:text-base text-white font-medium truncate">{entry.name}</span>
                     </div>
-                    <span className="text-base md:text-lg text-primary font-bold ml-4">{formatTime(entry.time)}</span>
+                    <span className="text-base md:text-lg text-white font-bold ml-4 drop-shadow-md">{formatTime(entry.time)}</span>
                   </div>
                 ))}
               </div>
