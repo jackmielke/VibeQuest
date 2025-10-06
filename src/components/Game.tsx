@@ -254,21 +254,21 @@ export const Game = () => {
 
       {/* Mobile Touch Controls */}
       {isMobile && (
-        <div className="absolute bottom-8 left-0 right-0 z-10 flex justify-between px-8">
+        <div className="absolute bottom-8 left-0 right-0 z-10 flex justify-between px-8 select-none">
           <div className="flex gap-4">
             <button
               onTouchStart={() => gameEngineRef.current?.setTouchControl('left', true)}
               onTouchEnd={() => gameEngineRef.current?.setTouchControl('left', false)}
-              className="w-20 h-20 rounded-full bg-primary/80 backdrop-blur-sm text-4xl flex items-center justify-center active:scale-95 transition-transform"
-              style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.4)' }}
+              className="w-20 h-20 rounded-full bg-primary/80 backdrop-blur-sm text-4xl flex items-center justify-center active:scale-95 transition-transform select-none touch-none"
+              style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.4)', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' }}
             >
               ←
             </button>
             <button
               onTouchStart={() => gameEngineRef.current?.setTouchControl('right', true)}
               onTouchEnd={() => gameEngineRef.current?.setTouchControl('right', false)}
-              className="w-20 h-20 rounded-full bg-primary/80 backdrop-blur-sm text-4xl flex items-center justify-center active:scale-95 transition-transform"
-              style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.4)' }}
+              className="w-20 h-20 rounded-full bg-primary/80 backdrop-blur-sm text-4xl flex items-center justify-center active:scale-95 transition-transform select-none touch-none"
+              style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.4)', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' }}
             >
               →
             </button>
@@ -276,8 +276,8 @@ export const Game = () => {
           <button
             onTouchStart={() => gameEngineRef.current?.setTouchControl('jump', true)}
             onTouchEnd={() => gameEngineRef.current?.setTouchControl('jump', false)}
-            className="w-20 h-20 rounded-full bg-accent/80 backdrop-blur-sm text-3xl font-bold flex items-center justify-center active:scale-95 transition-transform"
-            style={{ boxShadow: '0 4px 20px hsl(var(--accent) / 0.4)' }}
+            className="w-20 h-20 rounded-full bg-accent/80 backdrop-blur-sm text-3xl font-bold flex items-center justify-center active:scale-95 transition-transform select-none touch-none"
+            style={{ boxShadow: '0 4px 20px hsl(var(--accent) / 0.4)', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' }}
           >
             ↑
           </button>
