@@ -80,40 +80,27 @@ export const Game = () => {
           <div className="absolute bottom-40 right-1/3 w-44 h-44 bg-accent/20 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1.5s' }} />
         </div>
         
-        <div className="text-center space-y-8 animate-[bounce-in_0.6s_ease-out] relative z-10">
-          <div className="relative">
-            <h1 className="text-8xl font-bold text-primary drop-shadow-lg animate-[bounce-in_0.8s_ease-out]" 
-                style={{ 
-                  textShadow: '0 0 40px hsl(var(--primary) / 0.5), 4px 4px 0 rgba(0,0,0,0.1)',
-                  animation: 'bounce-in 0.8s ease-out, pulse 3s ease-in-out infinite'
-                }}>
+        <div className="text-center space-y-8 relative z-10">
+          <div>
+            <h1 className="text-8xl font-bold text-primary">
               Sky Explorer
             </h1>
-            <div className="absolute -top-4 -right-4 text-6xl animate-[coin-spin_3s_ease-in-out_infinite]">✨</div>
-            <div className="absolute -bottom-4 -left-4 text-6xl animate-[coin-spin_3s_ease-in-out_infinite]" style={{ animationDelay: '1.5s' }}>🚀</div>
           </div>
           
-          <p className="text-3xl text-foreground/90 max-w-md mx-auto px-4 font-semibold animate-fade-in"
-             style={{ textShadow: '2px 2px 4px rgba(0,0,0,0.1)' }}>
-            Help the robot explorer collect Vibe Coins<br />and reach the magical portal!
+          <p className="text-2xl text-foreground/80 max-w-md mx-auto px-4">
+            Collect Vibe Coins and reach the portal
           </p>
           
           <div className="space-y-6 pt-4">
             <button 
               onClick={handleStart} 
-              className="game-button text-2xl px-12 py-4 transform hover:scale-110 transition-all duration-300"
-              style={{ 
-                boxShadow: '0 10px 40px hsl(var(--primary) / 0.4), 0 0 20px hsl(var(--primary) / 0.3)',
-                animation: 'pulse 2s ease-in-out infinite'
-              }}>
-              🎮 Start Adventure
+              className="game-button text-2xl px-12 py-4 hover:scale-105 transition-transform">
+              Start Game
             </button>
             
-            <div className="text-foreground/70 space-y-3 text-lg bg-card/40 backdrop-blur-sm rounded-2xl px-8 py-4 inline-block"
-                 style={{ boxShadow: '0 4px 20px rgba(0,0,0,0.1)' }}>
-              <p className="font-semibold">⌨️ Controls</p>
-              <p>← → Arrow Keys to Move</p>
-              <p>Space or ↑ to Jump</p>
+            <div className="text-foreground/70 space-y-2 text-base bg-card/60 rounded-lg px-6 py-3 inline-block">
+              <p className="font-medium">Controls</p>
+              <p>Arrow Keys to Move • Space to Jump</p>
             </div>
           </div>
         </div>
