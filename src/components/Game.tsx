@@ -133,7 +133,7 @@ export const Game = () => {
 
   if (!isGameStarted) {
     return (
-      <div className="fixed inset-0 bg-gradient-to-b from-game-sky-start to-game-sky-end overflow-hidden">
+      <div className="fixed inset-0 bg-gradient-to-b from-game-sky-start to-game-sky-end overflow-y-auto">
         {/* Animated background elements */}
         <div className="absolute inset-0 overflow-hidden -z-10">
           <div className="absolute top-20 left-10 w-32 h-32 bg-primary/20 rounded-full blur-3xl animate-pulse" />
@@ -142,32 +142,14 @@ export const Game = () => {
           <div className="absolute bottom-40 right-1/3 w-44 h-44 bg-accent/20 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1.5s' }} />
         </div>
 
-        {/* Leaderboard */}
-        {leaderboard.length > 0 && (
-          <div className="absolute right-8 top-1/2 -translate-y-1/2 z-0 bg-card/80 backdrop-blur-sm rounded-2xl p-6 w-80" style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.15)' }}>
-            <h3 className="text-2xl font-bold text-primary mb-4 text-center">🏆 Leaderboard</h3>
-            <div className="space-y-2">
-              {leaderboard.map((entry, index) => (
-                <div key={index} className="flex items-center justify-between bg-background/50 rounded-lg px-4 py-2">
-                  <div className="flex items-center gap-3">
-                    <span className="text-lg font-bold text-muted-foreground w-6">{index + 1}.</span>
-                    <span className="text-foreground font-medium truncate max-w-[140px]">{entry.name}</span>
-                  </div>
-                  <span className="text-primary font-bold">{formatTime(entry.time)}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-        
-        {/* Main content */}
-        <div className="absolute inset-0 flex items-center justify-center z-10">
-          <div className="text-center space-y-12 px-4">
+        <div className="min-h-screen flex flex-col items-center justify-center py-12 px-4 relative z-10">
+          {/* Hero Section */}
+          <div className="text-center space-y-8 mb-16">
             <div className="space-y-4">
-              <h1 className="text-7xl md:text-8xl font-bold text-primary drop-shadow-lg">
+              <h1 className="text-6xl md:text-8xl font-bold text-primary drop-shadow-lg">
                 Sky Explorer
               </h1>
-              <p className="text-xl md:text-2xl text-foreground/80 max-w-md mx-auto">
+              <p className="text-lg md:text-2xl text-foreground/80 max-w-md mx-auto">
                 Collect Vibe Coins and reach the portal as fast as you can!
               </p>
             </div>
@@ -175,16 +157,34 @@ export const Game = () => {
             <div className="flex flex-col items-center gap-6">
               <button 
                 onClick={handleStart} 
-                className="game-button text-2xl px-16 py-5 hover:scale-105 transition-transform shadow-lg">
+                className="game-button text-xl md:text-2xl px-12 md:px-16 py-4 md:py-5 hover:scale-105 transition-transform shadow-lg">
                 Start Game
               </button>
               
-              <div className="text-foreground/70 text-base bg-card/60 backdrop-blur-sm rounded-xl px-8 py-4 inline-block">
-                <p className="font-semibold mb-2">Controls</p>
-                <p className="text-sm">Arrow Keys to Move • Space to Jump</p>
+              <div className="text-foreground/70 text-sm md:text-base bg-card/60 backdrop-blur-sm rounded-xl px-6 md:px-8 py-3 md:py-4">
+                <p className="font-semibold mb-1">Controls</p>
+                <p className="text-xs md:text-sm">Arrow Keys to Move • Space to Jump</p>
               </div>
             </div>
           </div>
+
+          {/* Leaderboard */}
+          {leaderboard.length > 0 && (
+            <div className="w-full max-w-md bg-card/80 backdrop-blur-sm rounded-2xl p-6 md:p-8" style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.15)' }}>
+              <h3 className="text-2xl md:text-3xl font-bold text-primary mb-6 text-center">🏆 Leaderboard</h3>
+              <div className="space-y-2">
+                {leaderboard.map((entry, index) => (
+                  <div key={index} className="flex items-center justify-between bg-background/50 rounded-lg px-4 py-3 hover:bg-background/70 transition-colors">
+                    <div className="flex items-center gap-3 flex-1 min-w-0">
+                      <span className="text-base md:text-lg font-bold text-muted-foreground w-8">{index + 1}.</span>
+                      <span className="text-sm md:text-base text-foreground font-medium truncate">{entry.name}</span>
+                    </div>
+                    <span className="text-base md:text-lg text-primary font-bold ml-4">{formatTime(entry.time)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     );
