@@ -15,6 +15,11 @@ export const Game = () => {
   const [isGameOver, setIsGameOver] = useState(false);
   const [isGameStarted, setIsGameStarted] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
+  const [startTime, setStartTime] = useState<number | null>(null);
+  const [elapsedTime, setElapsedTime] = useState(0);
+  const [finalTime, setFinalTime] = useState(0);
+  const [playerName, setPlayerName] = useState('');
+  const [showNameInput, setShowNameInput] = useState(false);
 
   useEffect(() => {
     const checkMobile = () => {
@@ -31,7 +36,10 @@ export const Game = () => {
     const canvas = canvasRef.current;
     const game = new GameEngine(canvas, {
       onScoreUpdate: setScore,
-      onGameWon: () => setIsGameWon(true),
+      onGameWon: () => {
+        setIsGameWon(true);
+        setFinalTime(elapsedTime);
+      },
       onLifeLost: setLives,
       onGameOver: () => setIsGameOver(true),
     });
@@ -46,6 +54,7 @@ export const Game = () => {
     ]).then(() => {
       game.init();
       game.start();
+      setStartTime(Date.now());
     });
 
     gameEngineRef.current = game;
@@ -55,11 +64,26 @@ export const Game = () => {
     };
   }, [isGameStarted]);
 
+  // Timer effect
+  useEffect(() => {
+    if (!startTime || isGameWon || isGameOver) return;
+
+    const interval = setInterval(() => {
+      setElapsedTime(Math.floor((Date.now() - startTime) / 1000));
+    }, 100);
+
+    return () => clearInterval(interval);
+  }, [startTime, isGameWon, isGameOver]);
+
   const handleRestart = () => {
     setIsGameWon(false);
     setIsGameOver(false);
     setScore(0);
     setLives(3);
+    setElapsedTime(0);
+    setStartTime(Date.now());
+    setShowNameInput(false);
+    setPlayerName('');
     if (gameEngineRef.current) {
       gameEngineRef.current.restart();
     }
@@ -67,6 +91,30 @@ export const Game = () => {
 
   const handleStart = () => {
     setIsGameStarted(true);
+  };
+
+  const formatTime = (seconds: number) => {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${mins}:${secs.toString().padStart(2, '0')}`;
+  };
+
+  const handleSubmitScore = () => {
+    if (playerName.trim()) {
+      const leaderboardEntry = {
+        name: playerName.trim(),
+        time: finalTime,
+        score: score,
+        date: new Date().toISOString(),
+      };
+      
+      const existingLeaderboard = JSON.parse(localStorage.getItem('leaderboard') || '[]');
+      existingLeaderboard.push(leaderboardEntry);
+      existingLeaderboard.sort((a: any, b: any) => a.time - b.time);
+      localStorage.setItem('leaderboard', JSON.stringify(existingLeaderboard.slice(0, 10)));
+      
+      setShowNameInput(false);
+    }
   };
 
   if (!isGameStarted) {
@@ -137,9 +185,15 @@ export const Game = () => {
         </div>
       </div>
 
-      {/* Controls Hint */}
+      {/* Timer Display */}
       <div className="absolute top-4 right-4 z-10 bg-card/80 backdrop-blur-sm rounded-2xl px-6 py-3" style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.15)' }}>
-        <p className="text-sm text-muted-foreground">← → Space</p>
+        <div className="flex items-center gap-3">
+          <span className="text-3xl">⏱️</span>
+          <div>
+            <p className="text-sm text-muted-foreground">Time</p>
+            <p className="text-2xl font-bold text-primary">{formatTime(elapsedTime)}</p>
+          </div>
+        </div>
       </div>
 
       {/* Canvas */}
@@ -205,16 +259,60 @@ export const Game = () => {
       {/* Win Screen */}
       {isGameWon && (
         <div className="absolute inset-0 flex items-center justify-center bg-secondary/80 backdrop-blur-md z-20">
-        <div className="text-center space-y-6 bg-card rounded-3xl p-12 animate-[bounce-in_0.6s_ease-out]" style={{ boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }}>
-          <div className="text-8xl animate-[coin-spin_2s_ease-in-out_infinite]">🎉</div>
-          <h2 className="text-5xl font-bold text-primary">Level Complete!</h2>
-          <p className="text-2xl text-foreground/80">
-            You collected <span className="text-accent font-bold">{score}</span> Vibe Coins!
-          </p>
-          <button onClick={handleRestart} className="game-button text-xl">
-            Play Again
-          </button>
-        </div>
+          <div className="text-center space-y-6 bg-card rounded-3xl p-12 animate-[bounce-in_0.6s_ease-out] max-w-md" style={{ boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }}>
+            <div className="text-8xl animate-[coin-spin_2s_ease-in-out_infinite]">🎉</div>
+            <h2 className="text-5xl font-bold text-primary">Level Complete!</h2>
+            <div className="space-y-2">
+              <p className="text-3xl font-bold text-primary">Time: {formatTime(finalTime)}</p>
+              <p className="text-xl text-foreground/80">
+                Coins: <span className="text-accent font-bold">{score}</span>
+              </p>
+            </div>
+            
+            {!showNameInput ? (
+              <div className="space-y-4">
+                <button 
+                  onClick={() => setShowNameInput(true)} 
+                  className="game-button text-xl w-full"
+                >
+                  Submit to Leaderboard
+                </button>
+                <button 
+                  onClick={handleRestart} 
+                  className="game-button text-xl w-full bg-secondary hover:bg-secondary/80"
+                >
+                  Play Again
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <input
+                  type="text"
+                  value={playerName}
+                  onChange={(e) => setPlayerName(e.target.value)}
+                  placeholder="Enter your name"
+                  className="w-full px-4 py-3 rounded-lg bg-background border-2 border-primary/20 focus:border-primary outline-none text-lg"
+                  maxLength={20}
+                  onKeyDown={(e) => e.key === 'Enter' && handleSubmitScore()}
+                />
+                <div className="flex gap-2">
+                  <button 
+                    onClick={handleSubmitScore}
+                    disabled={!playerName.trim()}
+                    className="game-button text-xl flex-1 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    Submit
+                  </button>
+                  <button 
+                    onClick={handleRestart} 
+                    className="game-button text-xl flex-1 bg-secondary hover:bg-secondary/80"
+                  >
+                    Skip
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>
