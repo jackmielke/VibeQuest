@@ -260,7 +260,7 @@ export const Game = () => {
             <div className="text-8xl">💔</div>
             <h2 className="text-5xl font-bold text-destructive">Game Over!</h2>
             <p className="text-2xl text-foreground/80">
-              You collected <span className="text-accent font-bold">{score}</span> Vibe Coins!
+              You collected <span className="text-accent font-bold">{score}</span> Vibe Coins - but died.
             </p>
             <button onClick={handleRestart} className="game-button text-xl">
               Try Again
