@@ -1,8 +1,12 @@
+import { LEVELS, type LevelData } from './levels';
+
 interface GameConfig {
   onScoreUpdate: (score: number) => void;
   onGameWon: () => void;
   onLifeLost: (livesRemaining: number) => void;
   onGameOver: () => void;
+  onLevelComplete: (currentLevel: number, totalLevels: number) => void;
+  onAllLevelsComplete: () => void;
 }
 
 interface GameObject {
@@ -66,6 +70,7 @@ export class GameEngine {
   private invulnerabilityTimer = 0;
   private lastTime = 0;
   private particles: Particle[] = [];
+  private currentLevel = 0;
   
   // Constants (per second, not per frame)
   private readonly GRAVITY = 1000;
@@ -400,39 +405,60 @@ export class GameEngine {
   }
 
   init() {
-    this.createLevel();
+    this.loadLevel(0);
   }
 
-  private createLevel() {
-    // Starting platform
-    this.platforms.push({ x: 0, y: 500, width: 400, height: 100, type: 'platform' });
-    
-    // Floating platforms
-    this.platforms.push({ x: 450, y: 450, width: 200, height: 30, type: 'platform' });
-    this.platforms.push({ x: 700, y: 380, width: 180, height: 30, type: 'platform' });
-    this.platforms.push({ x: 950, y: 320, width: 200, height: 30, type: 'platform' });
-    this.platforms.push({ x: 1200, y: 400, width: 220, height: 30, type: 'platform' });
-    this.platforms.push({ x: 1500, y: 450, width: 200, height: 30, type: 'platform' });
-    this.platforms.push({ x: 1800, y: 380, width: 250, height: 30, type: 'platform' });
-    this.platforms.push({ x: 2100, y: 320, width: 200, height: 30, type: 'platform' });
-    this.platforms.push({ x: 2400, y: 400, width: 300, height: 100, type: 'platform' });
-    
-    // Coins
-    this.coins.push({ x: 520, y: 400, width: 30, height: 30, type: 'coin', collected: false, floatOffset: 0 });
-    this.coins.push({ x: 770, y: 330, width: 30, height: 30, type: 'coin', collected: false, floatOffset: 1 });
-    this.coins.push({ x: 1020, y: 270, width: 30, height: 30, type: 'coin', collected: false, floatOffset: 2 });
-    this.coins.push({ x: 1270, y: 350, width: 30, height: 30, type: 'coin', collected: false, floatOffset: 0.5 });
-    this.coins.push({ x: 1570, y: 400, width: 30, height: 30, type: 'coin', collected: false, floatOffset: 1.5 });
-    this.coins.push({ x: 1900, y: 330, width: 30, height: 30, type: 'coin', collected: false, floatOffset: 2.5 });
-    this.coins.push({ x: 2170, y: 270, width: 30, height: 30, type: 'coin', collected: false, floatOffset: 0.8 });
-    
-    // Enemies
-    this.enemies.push({ x: 750, y: 340, width: 40, height: 40, velocityX: 2, direction: 1, type: 'enemy' });
-    this.enemies.push({ x: 1550, y: 410, width: 40, height: 40, velocityX: 2, direction: 1, type: 'enemy' });
-    this.enemies.push({ x: 1850, y: 340, width: 40, height: 40, velocityX: 2, direction: -1, type: 'enemy' });
-    
-    // Goal
-    this.goal = { x: 2550, y: 320, width: 80, height: 80, type: 'goal' };
+  private loadLevel(levelIndex: number) {
+    if (levelIndex >= LEVELS.length) {
+      this.config.onAllLevelsComplete();
+      this.stop();
+      return;
+    }
+
+    this.currentLevel = levelIndex;
+    const level = LEVELS[levelIndex];
+
+    // Clear existing level data
+    this.platforms = [];
+    this.coins = [];
+    this.enemies = [];
+    this.particles = [];
+
+    // Set player start position
+    this.player.x = level.playerStart.x;
+    this.player.y = level.playerStart.y;
+    this.player.velocityX = 0;
+    this.player.velocityY = 0;
+    this.cameraX = 0;
+
+    // Load platforms
+    level.platforms.forEach(p => {
+      this.platforms.push({ ...p, type: 'platform' });
+    });
+
+    // Load coins
+    level.coins.forEach(c => {
+      this.coins.push({ ...c, type: 'coin', collected: false });
+    });
+
+    // Load enemies
+    level.enemies.forEach(e => {
+      this.enemies.push({ ...e, type: 'enemy' });
+    });
+
+    // Load goal
+    this.goal = { ...level.goal, type: 'goal' };
+  }
+
+  private nextLevel() {
+    this.currentLevel++;
+    if (this.currentLevel >= LEVELS.length) {
+      this.config.onAllLevelsComplete();
+      this.stop();
+    } else {
+      this.config.onLevelComplete(this.currentLevel, LEVELS.length);
+      this.loadLevel(this.currentLevel);
+    }
   }
 
   private setupEventListeners() {
@@ -558,8 +584,12 @@ export class GameEngine {
     // Goal collision
     if (this.goal && this.checkCollision(this.player, this.goal)) {
       this.playLevelClearSound();
-      this.config.onGameWon();
-      this.stop();
+      if (this.currentLevel === LEVELS.length - 1) {
+        this.config.onGameWon();
+        this.stop();
+      } else {
+        this.nextLevel();
+      }
     }
 
     // Update invulnerability
@@ -739,29 +769,23 @@ export class GameEngine {
   }
 
   restart() {
-    this.player.x = 100;
-    this.player.y = 100;
-    this.player.velocityX = 0;
-    this.player.velocityY = 0;
     this.score = 0;
-    this.cameraX = 0;
     this.lives = 3;
     this.isInvulnerable = false;
     this.invulnerabilityTimer = 0;
-    this.particles = [];
-    
-    // Recreate enemies
-    this.enemies = [];
-    this.enemies.push({ x: 750, y: 340, width: 40, height: 40, velocityX: 2, direction: 1, type: 'enemy' });
-    this.enemies.push({ x: 1550, y: 410, width: 40, height: 40, velocityX: 2, direction: 1, type: 'enemy' });
-    this.enemies.push({ x: 1850, y: 340, width: 40, height: 40, velocityX: 2, direction: -1, type: 'enemy' });
-    
-    for (const coin of this.coins) {
-      coin.collected = false;
-    }
     
     this.config.onScoreUpdate(0);
     this.config.onLifeLost(3);
+    
+    this.loadLevel(0);
     this.start();
+  }
+
+  getCurrentLevel(): number {
+    return this.currentLevel + 1; // Return 1-indexed for display
+  }
+
+  getTotalLevels(): number {
+    return LEVELS.length;
   }
 }

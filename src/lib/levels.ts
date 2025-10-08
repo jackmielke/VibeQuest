@@ -1,0 +1,110 @@
+export interface LevelData {
+  platforms: Array<{ x: number; y: number; width: number; height: number }>;
+  coins: Array<{ x: number; y: number; width: number; height: number; floatOffset: number }>;
+  enemies: Array<{ x: number; y: number; width: number; height: number; velocityX: number; direction: number }>;
+  goal: { x: number; y: number; width: number; height: number };
+  playerStart: { x: number; y: number };
+}
+
+export const LEVELS: LevelData[] = [
+  // Level 1: Tutorial - Easy jumps and a few coins
+  {
+    playerStart: { x: 100, y: 100 },
+    platforms: [
+      { x: 0, y: 500, width: 400, height: 100 },
+      { x: 450, y: 450, width: 200, height: 30 },
+      { x: 700, y: 380, width: 180, height: 30 },
+      { x: 950, y: 320, width: 200, height: 30 },
+      { x: 1200, y: 400, width: 220, height: 30 },
+      { x: 1500, y: 450, width: 200, height: 30 },
+      { x: 1800, y: 380, width: 250, height: 30 },
+      { x: 2100, y: 320, width: 200, height: 30 },
+      { x: 2400, y: 400, width: 300, height: 100 },
+    ],
+    coins: [
+      { x: 520, y: 400, width: 30, height: 30, floatOffset: 0 },
+      { x: 770, y: 330, width: 30, height: 30, floatOffset: 1 },
+      { x: 1020, y: 270, width: 30, height: 30, floatOffset: 2 },
+      { x: 1270, y: 350, width: 30, height: 30, floatOffset: 0.5 },
+      { x: 1570, y: 400, width: 30, height: 30, floatOffset: 1.5 },
+      { x: 1900, y: 330, width: 30, height: 30, floatOffset: 2.5 },
+      { x: 2170, y: 270, width: 30, height: 30, floatOffset: 0.8 },
+    ],
+    enemies: [
+      { x: 750, y: 340, width: 40, height: 40, velocityX: 2, direction: 1 },
+      { x: 1550, y: 410, width: 40, height: 40, velocityX: 2, direction: 1 },
+      { x: 1850, y: 340, width: 40, height: 40, velocityX: 2, direction: -1 },
+    ],
+    goal: { x: 2550, y: 320, width: 80, height: 80 },
+  },
+
+  // Level 2: Higher platforms and more enemies
+  {
+    playerStart: { x: 100, y: 100 },
+    platforms: [
+      { x: 0, y: 500, width: 300, height: 100 },
+      { x: 400, y: 420, width: 150, height: 30 },
+      { x: 600, y: 350, width: 120, height: 30 },
+      { x: 800, y: 280, width: 150, height: 30 },
+      { x: 1050, y: 220, width: 180, height: 30 },
+      { x: 1300, y: 300, width: 150, height: 30 },
+      { x: 1550, y: 380, width: 200, height: 30 },
+      { x: 1850, y: 320, width: 150, height: 30 },
+      { x: 2100, y: 250, width: 180, height: 30 },
+      { x: 2350, y: 350, width: 200, height: 30 },
+      { x: 2650, y: 420, width: 300, height: 100 },
+    ],
+    coins: [
+      { x: 470, y: 370, width: 30, height: 30, floatOffset: 0 },
+      { x: 670, y: 300, width: 30, height: 30, floatOffset: 1 },
+      { x: 870, y: 230, width: 30, height: 30, floatOffset: 2 },
+      { x: 1120, y: 170, width: 30, height: 30, floatOffset: 0.5 },
+      { x: 1370, y: 250, width: 30, height: 30, floatOffset: 1.5 },
+      { x: 1620, y: 330, width: 30, height: 30, floatOffset: 2.5 },
+      { x: 1920, y: 270, width: 30, height: 30, floatOffset: 0.8 },
+      { x: 2170, y: 200, width: 30, height: 30, floatOffset: 1.2 },
+      { x: 2420, y: 300, width: 30, height: 30, floatOffset: 0.3 },
+    ],
+    enemies: [
+      { x: 450, y: 380, width: 40, height: 40, velocityX: 2, direction: 1 },
+      { x: 850, y: 240, width: 40, height: 40, velocityX: 2, direction: -1 },
+      { x: 1350, y: 260, width: 40, height: 40, velocityX: 2, direction: 1 },
+      { x: 1600, y: 340, width: 40, height: 40, velocityX: 2, direction: -1 },
+      { x: 2150, y: 210, width: 40, height: 40, velocityX: 2, direction: 1 },
+    ],
+    goal: { x: 2750, y: 340, width: 80, height: 80 },
+  },
+
+  // Level 3: Long jumps and narrow platforms
+  {
+    playerStart: { x: 100, y: 100 },
+    platforms: [
+      { x: 0, y: 500, width: 300, height: 100 },
+      { x: 500, y: 450, width: 100, height: 30 },
+      { x: 800, y: 400, width: 100, height: 30 },
+      { x: 1100, y: 350, width: 100, height: 30 },
+      { x: 1450, y: 300, width: 120, height: 30 },
+      { x: 1750, y: 250, width: 100, height: 30 },
+      { x: 2000, y: 350, width: 100, height: 30 },
+      { x: 2300, y: 400, width: 150, height: 30 },
+      { x: 2600, y: 450, width: 400, height: 100 },
+    ],
+    coins: [
+      { x: 650, y: 400, width: 30, height: 30, floatOffset: 0 },
+      { x: 950, y: 360, width: 30, height: 30, floatOffset: 1 },
+      { x: 1250, y: 310, width: 30, height: 30, floatOffset: 2 },
+      { x: 1600, y: 260, width: 30, height: 30, floatOffset: 0.5 },
+      { x: 1875, y: 300, width: 30, height: 30, floatOffset: 1.5 },
+      { x: 2150, y: 350, width: 30, height: 30, floatOffset: 2.5 },
+      { x: 2450, y: 360, width: 30, height: 30, floatOffset: 0.8 },
+    ],
+    enemies: [
+      { x: 550, y: 410, width: 40, height: 40, velocityX: 2, direction: 1 },
+      { x: 1150, y: 310, width: 40, height: 40, velocityX: 2, direction: -1 },
+      { x: 1500, y: 260, width: 40, height: 40, velocityX: 2, direction: 1 },
+      { x: 2050, y: 310, width: 40, height: 40, velocityX: 2, direction: -1 },
+      { x: 2350, y: 360, width: 40, height: 40, velocityX: 2, direction: 1 },
+    ],
+    goal: { x: 2850, y: 370, width: 80, height: 80 },
+  },
+];
