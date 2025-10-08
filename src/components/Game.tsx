@@ -156,10 +156,12 @@ export const Game = () => {
           backgroundImage: `url(${landingBackground})`,
           backgroundSize: 'cover',
           backgroundPosition: 'center',
-          backgroundRepeat: 'no-repeat'
+          backgroundRepeat: 'no-repeat',
+          paddingTop: 'env(safe-area-inset-top)',
+          paddingBottom: 'env(safe-area-inset-bottom)'
         }}
       >
-        <div className="min-h-screen flex flex-col items-center justify-center py-12 px-4 relative z-10">
+        <div className="min-h-screen flex flex-col items-center justify-center py-8 md:py-12 px-4 relative z-10">
           {/* Hero Section with Glassmorphic Box */}
           <div className="text-center space-y-8 mb-16 bg-white/10 backdrop-blur-xl border border-white/20 rounded-3xl p-8 md:p-12 shadow-2xl">
             <div className="space-y-4">
@@ -208,7 +210,13 @@ export const Game = () => {
   }
 
   return (
-    <div className="fixed inset-0 flex flex-col items-center justify-center bg-gradient-to-b from-game-sky-start to-game-sky-end overflow-hidden">
+    <div 
+      className="fixed inset-0 flex flex-col items-center justify-center bg-gradient-to-b from-game-sky-start to-game-sky-end overflow-hidden"
+      style={{
+        paddingTop: 'env(safe-area-inset-top)',
+        paddingBottom: 'env(safe-area-inset-bottom)'
+      }}
+    >
       {/* Lives Display */}
       <div className="absolute top-4 left-4 z-10 bg-card/80 backdrop-blur-sm rounded-2xl px-6 py-3" style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.15)' }}>
         <div className="flex items-center gap-3">
@@ -280,7 +288,12 @@ export const Game = () => {
 
       {/* Mobile Touch Controls */}
       {isMobile && (
-        <div className="absolute bottom-4 left-0 right-0 z-10 flex justify-between px-4 select-none">
+        <div 
+          className="absolute left-0 right-0 z-10 flex justify-between px-4 select-none"
+          style={{
+            bottom: 'max(1rem, env(safe-area-inset-bottom))'
+          }}
+        >
           <div className="flex gap-4">
             <button
               onTouchStart={() => gameEngineRef.current?.setTouchControl('left', true)}
