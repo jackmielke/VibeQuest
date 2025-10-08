@@ -111,6 +111,77 @@ export class GameEngine {
     oscillator.stop(this.audioContext.currentTime + 0.2);
   }
 
+  private playJumpSound() {
+    if (!this.audioContext) return;
+    
+    const oscillator = this.audioContext.createOscillator();
+    const gainNode = this.audioContext.createGain();
+    
+    oscillator.connect(gainNode);
+    gainNode.connect(this.audioContext.destination);
+    
+    // Quick upward sweep for jump
+    oscillator.frequency.setValueAtTime(200, this.audioContext.currentTime);
+    oscillator.frequency.exponentialRampToValueAtTime(600, this.audioContext.currentTime + 0.1);
+    
+    oscillator.type = 'square';
+    
+    gainNode.gain.setValueAtTime(0.2, this.audioContext.currentTime);
+    gainNode.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + 0.1);
+    
+    oscillator.start(this.audioContext.currentTime);
+    oscillator.stop(this.audioContext.currentTime + 0.1);
+  }
+
+  private playDeathSound() {
+    if (!this.audioContext) return;
+    
+    const oscillator = this.audioContext.createOscillator();
+    const gainNode = this.audioContext.createGain();
+    
+    oscillator.connect(gainNode);
+    gainNode.connect(this.audioContext.destination);
+    
+    // Descending sad sound
+    oscillator.frequency.setValueAtTime(400, this.audioContext.currentTime);
+    oscillator.frequency.exponentialRampToValueAtTime(200, this.audioContext.currentTime + 0.2);
+    oscillator.frequency.exponentialRampToValueAtTime(100, this.audioContext.currentTime + 0.5);
+    
+    oscillator.type = 'sawtooth';
+    
+    gainNode.gain.setValueAtTime(0.3, this.audioContext.currentTime);
+    gainNode.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + 0.5);
+    
+    oscillator.start(this.audioContext.currentTime);
+    oscillator.stop(this.audioContext.currentTime + 0.5);
+  }
+
+  private playLevelClearSound() {
+    if (!this.audioContext) return;
+    
+    // Play a triumphant fanfare with multiple notes
+    const notes = [523, 659, 784, 1047]; // C, E, G, C octave
+    const noteDuration = 0.15;
+    
+    notes.forEach((frequency, index) => {
+      const oscillator = this.audioContext!.createOscillator();
+      const gainNode = this.audioContext!.createGain();
+      
+      oscillator.connect(gainNode);
+      gainNode.connect(this.audioContext!.destination);
+      
+      oscillator.frequency.setValueAtTime(frequency, this.audioContext!.currentTime);
+      oscillator.type = 'square';
+      
+      const startTime = this.audioContext!.currentTime + index * noteDuration;
+      gainNode.gain.setValueAtTime(0.3, startTime);
+      gainNode.gain.exponentialRampToValueAtTime(0.01, startTime + noteDuration);
+      
+      oscillator.start(startTime);
+      oscillator.stop(startTime + noteDuration);
+    });
+  }
+
   async loadImage(src: string, key: string): Promise<void> {
     return new Promise((resolve, reject) => {
       const img = new Image();
@@ -187,6 +258,7 @@ export class GameEngine {
       this.player.velocityY = this.JUMP_FORCE;
       this.player.isJumping = true;
       this.touchControls.jump = false; // Reset jump to prevent continuous jumping
+      this.playJumpSound();
     }
   }
 
@@ -262,6 +334,7 @@ export class GameEngine {
 
     // Goal collision
     if (this.goal && this.checkCollision(this.player, this.goal)) {
+      this.playLevelClearSound();
       this.config.onGameWon();
       this.stop();
     }
@@ -277,6 +350,7 @@ export class GameEngine {
 
   private loseLife() {
     this.lives--;
+    this.playDeathSound();
     this.config.onLifeLost(this.lives);
     
     if (this.lives <= 0) {
