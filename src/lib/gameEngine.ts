@@ -38,6 +38,7 @@ export class GameEngine {
   private keys: { [key: string]: boolean } = {};
   private images: { [key: string]: HTMLImageElement } = {};
   private touchControls = { left: false, right: false, jump: false };
+  private audioContext: AudioContext | null = null;
   
   // Game state
   private player: Player;
@@ -76,6 +77,38 @@ export class GameEngine {
     };
 
     this.setupEventListeners();
+    this.initAudio();
+  }
+
+  private initAudio() {
+    try {
+      this.audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
+    } catch (e) {
+      console.warn('Web Audio API not supported');
+    }
+  }
+
+  private playCoinSound() {
+    if (!this.audioContext) return;
+    
+    const oscillator = this.audioContext.createOscillator();
+    const gainNode = this.audioContext.createGain();
+    
+    oscillator.connect(gainNode);
+    gainNode.connect(this.audioContext.destination);
+    
+    // Mario-like coin sound frequencies
+    oscillator.frequency.setValueAtTime(988, this.audioContext.currentTime);
+    oscillator.frequency.setValueAtTime(1319, this.audioContext.currentTime + 0.1);
+    
+    oscillator.type = 'square';
+    
+    // Quick fade out
+    gainNode.gain.setValueAtTime(0.3, this.audioContext.currentTime);
+    gainNode.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + 0.2);
+    
+    oscillator.start(this.audioContext.currentTime);
+    oscillator.stop(this.audioContext.currentTime + 0.2);
   }
 
   async loadImage(src: string, key: string): Promise<void> {
@@ -200,6 +233,7 @@ export class GameEngine {
         coin.collected = true;
         this.score++;
         this.config.onScoreUpdate(this.score);
+        this.playCoinSound();
       }
     }
 
