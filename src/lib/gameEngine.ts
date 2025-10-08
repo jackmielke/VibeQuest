@@ -2,11 +2,9 @@ import { LEVELS, type LevelData } from './levels';
 
 interface GameConfig {
   onScoreUpdate: (score: number) => void;
-  onGameWon: () => void;
   onLifeLost: (livesRemaining: number) => void;
   onGameOver: () => void;
-  onLevelComplete: (currentLevel: number, totalLevels: number) => void;
-  onAllLevelsComplete: () => void;
+  onLevelComplete: () => void;
 }
 
 interface GameObject {
@@ -409,12 +407,6 @@ export class GameEngine {
   }
 
   private loadLevel(levelIndex: number) {
-    if (levelIndex >= LEVELS.length) {
-      this.config.onAllLevelsComplete();
-      this.stop();
-      return;
-    }
-
     this.currentLevel = levelIndex;
     const level = LEVELS[levelIndex];
 
@@ -450,15 +442,17 @@ export class GameEngine {
     this.goal = { ...level.goal, type: 'goal' };
   }
 
-  private nextLevel() {
-    this.currentLevel++;
-    if (this.currentLevel >= LEVELS.length) {
-      this.config.onAllLevelsComplete();
-      this.stop();
-    } else {
-      this.config.onLevelComplete(this.currentLevel, LEVELS.length);
-      this.loadLevel(this.currentLevel);
-    }
+  startLevel(levelIndex: number) {
+    this.score = 0;
+    this.lives = 3;
+    this.isInvulnerable = false;
+    this.invulnerabilityTimer = 0;
+    
+    this.config.onScoreUpdate(0);
+    this.config.onLifeLost(3);
+    
+    this.loadLevel(levelIndex);
+    this.start();
   }
 
   private setupEventListeners() {
@@ -584,12 +578,8 @@ export class GameEngine {
     // Goal collision
     if (this.goal && this.checkCollision(this.player, this.goal)) {
       this.playLevelClearSound();
-      if (this.currentLevel === LEVELS.length - 1) {
-        this.config.onGameWon();
-        this.stop();
-      } else {
-        this.nextLevel();
-      }
+      this.config.onLevelComplete();
+      this.stop();
     }
 
     // Update invulnerability
@@ -769,16 +759,7 @@ export class GameEngine {
   }
 
   restart() {
-    this.score = 0;
-    this.lives = 3;
-    this.isInvulnerable = false;
-    this.invulnerabilityTimer = 0;
-    
-    this.config.onScoreUpdate(0);
-    this.config.onLifeLost(3);
-    
-    this.loadLevel(0);
-    this.start();
+    this.startLevel(this.currentLevel);
   }
 
   getCurrentLevel(): number {
@@ -787,5 +768,9 @@ export class GameEngine {
 
   getTotalLevels(): number {
     return LEVELS.length;
+  }
+
+  getTotalCoinsInLevel(): number {
+    return this.coins.length;
   }
 }
