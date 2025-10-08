@@ -249,13 +249,14 @@ export const Game = () => {
         className="border-4 border-border rounded-2xl shadow-2xl max-w-full h-auto"
         style={{ 
           touchAction: 'none',
-          maxHeight: isMobile ? '50vh' : 'auto'
+          maxHeight: isMobile ? '70vh' : 'auto',
+          width: isMobile ? '100%' : 'auto'
         }}
       />
 
       {/* Mobile Touch Controls */}
       {isMobile && (
-        <div className="absolute bottom-8 left-0 right-0 z-10 flex justify-between px-8 select-none">
+        <div className="absolute bottom-4 left-0 right-0 z-10 flex justify-between px-4 select-none">
           <div className="flex gap-4">
             <button
               onTouchStart={() => gameEngineRef.current?.setTouchControl('left', true)}
