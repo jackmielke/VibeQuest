@@ -12,11 +12,11 @@ export const Game = () => {
   const gameEngineRef = useRef<GameEngine | null>(null);
   const [score, setScore] = useState(0);
   const [lives, setLives] = useState(3);
-  const [isLevelComplete, setIsLevelComplete] = useState(false);
+  const [isGameWon, setIsGameWon] = useState(false);
   const [isGameOver, setIsGameOver] = useState(false);
   const [isGameStarted, setIsGameStarted] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
-  const [currentLevel, setCurrentLevel] = useState(0);
+  const [currentLevel, setCurrentLevel] = useState(1);
   const [totalLevels, setTotalLevels] = useState(1);
   const startTimeRef = useRef<number | null>(null);
   const [elapsedTime, setElapsedTime] = useState(0);
@@ -45,19 +45,29 @@ export const Game = () => {
   }, []);
 
   useEffect(() => {
-    if (!canvasRef.current || currentLevel < 0) return;
+    if (!canvasRef.current || !isGameStarted) return;
 
     const canvas = canvasRef.current;
     const game = new GameEngine(canvas, {
       onScoreUpdate: setScore,
-      onLifeLost: setLives,
-      onGameOver: () => setIsGameOver(true),
-      onLevelComplete: () => {
+      onGameWon: () => {
         if (startTimeRef.current) {
           const completionTime = Math.floor((Date.now() - startTimeRef.current) / 1000);
           setFinalTime(completionTime);
         }
-        setIsLevelComplete(true);
+        setIsGameWon(true);
+      },
+      onLifeLost: setLives,
+      onGameOver: () => setIsGameOver(true),
+      onLevelComplete: (level, total) => {
+        setCurrentLevel(level + 1);
+      },
+      onAllLevelsComplete: () => {
+        if (startTimeRef.current) {
+          const completionTime = Math.floor((Date.now() - startTimeRef.current) / 1000);
+          setFinalTime(completionTime);
+        }
+        setIsGameWon(true);
       },
     });
 
@@ -69,9 +79,11 @@ export const Game = () => {
       game.loadImage(portalSprite, 'portal'),
       game.loadImage(skyBackground, 'background'),
     ]).then(() => {
-      setTotalLevels(game.getTotalLevels());
-      game.startLevel(currentLevel);
+      game.init();
+      game.start();
       startTimeRef.current = Date.now();
+      setTotalLevels(game.getTotalLevels());
+      setCurrentLevel(1);
     });
 
     gameEngineRef.current = game;
@@ -79,26 +91,26 @@ export const Game = () => {
     return () => {
       game.stop();
     };
-  }, [currentLevel]);
+  }, [isGameStarted]);
 
   // Timer effect
   useEffect(() => {
-    if (!startTimeRef.current || isLevelComplete || isGameOver) return;
+    if (!startTimeRef.current || isGameWon || isGameOver) return;
 
     const interval = setInterval(() => {
       setElapsedTime(Math.floor((Date.now() - startTimeRef.current!) / 1000));
     }, 100);
 
     return () => clearInterval(interval);
-  }, [isLevelComplete, isGameOver, currentLevel]);
+  }, [isGameWon, isGameOver, isGameStarted]);
 
   const handleRestart = () => {
-    setIsLevelComplete(false);
+    setIsGameWon(false);
     setIsGameOver(false);
     setScore(0);
     setLives(3);
     setElapsedTime(0);
-    setFinalTime(0);
+    setCurrentLevel(1);
     startTimeRef.current = Date.now();
     setShowNameInput(false);
     setPlayerName('');
@@ -107,29 +119,8 @@ export const Game = () => {
     }
   };
 
-  const handleStartLevel = (levelIndex: number) => {
+  const handleStart = () => {
     setIsGameStarted(true);
-    setCurrentLevel(levelIndex);
-    setScore(0);
-    setLives(3);
-    setElapsedTime(0);
-    setFinalTime(0);
-    setIsLevelComplete(false);
-    setIsGameOver(false);
-  };
-
-  const handleNextLevel = () => {
-    const nextLevel = currentLevel + 1;
-    if (nextLevel < totalLevels) {
-      setCurrentLevel(nextLevel);
-      setScore(0);
-      setLives(3);
-      setElapsedTime(0);
-      setFinalTime(0);
-      setIsLevelComplete(false);
-      setShowNameInput(false);
-      setPlayerName('');
-    }
   };
 
   const handleGoHome = () => {
@@ -137,13 +128,12 @@ export const Game = () => {
       gameEngineRef.current.stop();
     }
     setIsGameStarted(false);
-    setIsLevelComplete(false);
+    setIsGameWon(false);
     setIsGameOver(false);
     setScore(0);
     setLives(3);
     setElapsedTime(0);
     setFinalTime(0);
-    setCurrentLevel(-1);
     startTimeRef.current = null;
     setShowNameInput(false);
     setPlayerName('');
@@ -197,16 +187,11 @@ export const Game = () => {
             </div>
             
             <div className="flex flex-col items-center gap-6">
-              <div className="flex flex-col gap-3 w-full max-w-xs">
-                {Array.from({ length: totalLevels }, (_, i) => (
-                  <button 
-                    key={i}
-                    onClick={() => handleStartLevel(i)} 
-                    className="game-button text-xl md:text-2xl px-8 py-4 hover:scale-105 transition-transform shadow-lg">
-                    Level {i + 1}
-                  </button>
-                ))}
-              </div>
+              <button 
+                onClick={handleStart} 
+                className="game-button text-xl md:text-2xl px-12 md:px-16 py-4 md:py-5 hover:scale-105 transition-transform shadow-lg">
+                Start Game
+              </button>
               
               <div className="text-white/80 text-sm md:text-base bg-white/10 backdrop-blur-md rounded-xl px-6 md:px-8 py-3 md:py-4 border border-white/20">
                 <p className="font-semibold mb-1 text-white">Controls</p>
@@ -272,7 +257,7 @@ export const Game = () => {
           <span className="text-3xl">🎮</span>
           <div>
             <p className="text-sm text-muted-foreground">Level</p>
-            <p className="text-2xl font-bold text-primary">{currentLevel + 1} / {totalLevels}</p>
+            <p className="text-2xl font-bold text-primary">{currentLevel} / {totalLevels}</p>
           </div>
         </div>
       </div>
@@ -284,7 +269,7 @@ export const Game = () => {
             <span className="text-3xl">⏱️</span>
             <div>
               <p className="text-sm text-muted-foreground">Time</p>
-              <p className="text-2xl font-bold text-primary">{formatTime(isLevelComplete ? finalTime : elapsedTime)}</p>
+              <p className="text-2xl font-bold text-primary">{formatTime(isGameWon ? finalTime : elapsedTime)}</p>
             </div>
           </div>
         </div>
@@ -367,94 +352,66 @@ export const Game = () => {
         </div>
       )}
 
-      {/* Level Complete Screen */}
-      {isLevelComplete && (
+      {/* Win Screen */}
+      {isGameWon && (
         <div className="absolute inset-0 flex items-center justify-center bg-secondary/80 backdrop-blur-md z-20">
           <div className="text-center space-y-6 bg-card rounded-3xl p-12 animate-[bounce-in_0.6s_ease-out] max-w-md" style={{ boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }}>
             <div className="text-8xl animate-[coin-spin_2s_ease-in-out_infinite]">🎉</div>
-            <h2 className="text-5xl font-bold text-primary">Level {currentLevel + 1} Complete!</h2>
+            <h2 className="text-5xl font-bold text-primary">All Levels Complete! 🎊</h2>
             <div className="space-y-2">
               <p className="text-3xl font-bold text-primary">Time: {formatTime(finalTime)}</p>
               <p className="text-xl text-foreground/80">
-                Coins: <span className="text-accent font-bold">{score}</span> / {gameEngineRef.current?.getTotalCoinsInLevel() || 0}
+                Coins: <span className="text-accent font-bold">{score}</span>
               </p>
             </div>
             
-            <div className="space-y-3">
-              {currentLevel < totalLevels - 1 ? (
-                <>
+            {!showNameInput ? (
+              <div className="space-y-4">
+                <button 
+                  onClick={() => setShowNameInput(true)} 
+                  className="game-button text-xl w-full"
+                >
+                  Submit to Leaderboard
+                </button>
+                <button 
+                  onClick={handleRestart} 
+                  className="game-button text-xl w-full bg-secondary hover:bg-secondary/80"
+                >
+                  Play Again
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-4" onKeyDown={(e) => e.stopPropagation()}>
+                <input
+                  type="text"
+                  value={playerName}
+                  onChange={(e) => setPlayerName(e.target.value)}
+                  placeholder="Enter your name"
+                  className="w-full px-4 py-3 rounded-lg bg-background border-2 border-primary/20 focus:border-primary outline-none text-lg pointer-events-auto"
+                  maxLength={20}
+                  onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === 'Enter') handleSubmitScore();
+                  }}
+                  autoFocus
+                />
+                <div className="flex gap-2">
                   <button 
-                    onClick={handleNextLevel}
-                    className="game-button text-xl w-full"
+                    onClick={handleSubmitScore}
+                    disabled={!playerName.trim()}
+                    className="game-button text-xl flex-1 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    Next Level →
+                    Submit
                   </button>
                   <button 
                     onClick={handleRestart} 
-                    className="game-button text-xl w-full bg-secondary hover:bg-secondary/80"
+                    className="game-button text-xl flex-1 bg-secondary hover:bg-secondary/80"
                   >
-                    Retry Level
+                    Skip
                   </button>
-                </>
-              ) : (
-                <>
-                  <div className="text-2xl font-bold text-accent mb-2">🎊 All Levels Complete! 🎊</div>
-                  {!showNameInput ? (
-                    <>
-                      <button 
-                        onClick={() => setShowNameInput(true)} 
-                        className="game-button text-xl w-full"
-                      >
-                        Submit to Leaderboard
-                      </button>
-                      <button 
-                        onClick={handleRestart} 
-                        className="game-button text-xl w-full bg-secondary hover:bg-secondary/80"
-                      >
-                        Retry Level
-                      </button>
-                    </>
-                  ) : (
-                    <div className="space-y-4" onKeyDown={(e) => e.stopPropagation()}>
-                      <input
-                        type="text"
-                        value={playerName}
-                        onChange={(e) => setPlayerName(e.target.value)}
-                        placeholder="Enter your name"
-                        className="w-full px-4 py-3 rounded-lg bg-background border-2 border-primary/20 focus:border-primary outline-none text-lg pointer-events-auto"
-                        maxLength={20}
-                        onKeyDown={(e) => {
-                          e.stopPropagation();
-                          if (e.key === 'Enter') handleSubmitScore();
-                        }}
-                        autoFocus
-                      />
-                      <div className="flex gap-2">
-                        <button 
-                          onClick={handleSubmitScore}
-                          disabled={!playerName.trim()}
-                          className="game-button text-xl flex-1 disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                          Submit
-                        </button>
-                        <button 
-                          onClick={handleRestart} 
-                          className="game-button text-xl flex-1 bg-secondary hover:bg-secondary/80"
-                        >
-                          Skip
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </>
-              )}
-              <button 
-                onClick={handleGoHome} 
-                className="game-button text-lg w-full bg-muted hover:bg-muted/80"
-              >
-                Back to Menu
-              </button>
-            </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
