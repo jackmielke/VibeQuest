@@ -41,17 +41,6 @@ interface Particle {
   size: number;
 }
 
-interface PowerUp extends GameObject {
-  powerType: 'speed' | 'jump';
-  collected: boolean;
-  floatOffset: number;
-}
-
-interface ActivePowerUp {
-  type: 'speed' | 'jump';
-  duration: number;
-}
-
 export class GameEngine {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
@@ -69,8 +58,6 @@ export class GameEngine {
   private platforms: GameObject[] = [];
   private coins: Coin[] = [];
   private enemies: Enemy[] = [];
-  private powerUps: PowerUp[] = [];
-  private activePowerUps: ActivePowerUp[] = [];
   private goal: GameObject | null = null;
   private score = 0;
   private cameraX = 0;
@@ -82,21 +69,9 @@ export class GameEngine {
   
   // Constants (per second, not per frame)
   private readonly GRAVITY = 1000;
-  private readonly BASE_JUMP_FORCE = -500;
-  private readonly BASE_MOVE_SPEED = 300;
+  private readonly JUMP_FORCE = -500;
+  private readonly MOVE_SPEED = 300;
   private readonly FRICTION = 0.85;
-  
-  private get JUMP_FORCE(): number {
-    return this.activePowerUps.some(p => p.type === 'jump') 
-      ? this.BASE_JUMP_FORCE * 1.4 
-      : this.BASE_JUMP_FORCE;
-  }
-  
-  private get MOVE_SPEED(): number {
-    return this.activePowerUps.some(p => p.type === 'speed') 
-      ? this.BASE_MOVE_SPEED * 1.5 
-      : this.BASE_MOVE_SPEED;
-  }
 
   constructor(canvas: HTMLCanvasElement, config: GameConfig) {
     this.canvas = canvas;
@@ -380,28 +355,6 @@ export class GameEngine {
     oscillator.stop(this.audioContext.currentTime + 0.15);
   }
 
-  private playPowerUpSound() {
-    if (!this.audioContext) return;
-    
-    const oscillator = this.audioContext.createOscillator();
-    const gainNode = this.audioContext.createGain();
-    
-    oscillator.connect(gainNode);
-    gainNode.connect(this.audioContext.destination);
-    
-    // Happy rising sound
-    oscillator.frequency.setValueAtTime(400, this.audioContext.currentTime);
-    oscillator.frequency.exponentialRampToValueAtTime(800, this.audioContext.currentTime + 0.15);
-    
-    oscillator.type = 'square';
-    
-    gainNode.gain.setValueAtTime(0.2, this.audioContext.currentTime);
-    gainNode.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + 0.15);
-    
-    oscillator.start(this.audioContext.currentTime);
-    oscillator.stop(this.audioContext.currentTime + 0.15);
-  }
-
   private createParticles(x: number, y: number, count: number, colors: string[]) {
     for (let i = 0; i < count; i++) {
       const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
@@ -477,11 +430,6 @@ export class GameEngine {
     this.enemies.push({ x: 750, y: 340, width: 40, height: 40, velocityX: 2, direction: 1, type: 'enemy' });
     this.enemies.push({ x: 1550, y: 410, width: 40, height: 40, velocityX: 2, direction: 1, type: 'enemy' });
     this.enemies.push({ x: 1850, y: 340, width: 40, height: 40, velocityX: 2, direction: -1, type: 'enemy' });
-    
-    // Power-ups
-    this.powerUps.push({ x: 520, y: 350, width: 30, height: 30, type: 'powerup', powerType: 'speed', collected: false, floatOffset: 0 });
-    this.powerUps.push({ x: 1320, y: 300, width: 30, height: 30, type: 'powerup', powerType: 'jump', collected: false, floatOffset: 1.5 });
-    this.powerUps.push({ x: 2000, y: 280, width: 30, height: 30, type: 'powerup', powerType: 'speed', collected: false, floatOffset: 0.8 });
     
     // Goal
     this.goal = { x: 2550, y: 320, width: 80, height: 80, type: 'goal' };
@@ -568,21 +516,6 @@ export class GameEngine {
       }
     }
 
-    // Power-up collection
-    for (const powerUp of this.powerUps) {
-      if (!powerUp.collected && this.checkCollision(this.player, powerUp)) {
-        powerUp.collected = true;
-        this.playPowerUpSound();
-        // Add power-up effect
-        this.activePowerUps.push({ type: powerUp.powerType, duration: 8 }); // 8 seconds
-        // Spawn sparkle particles
-        const colors = powerUp.powerType === 'speed' 
-          ? ['#60a5fa', '#3b82f6', '#93c5fd', '#2563eb']
-          : ['#a78bfa', '#8b5cf6', '#c4b5fd', '#7c3aed'];
-        this.createParticles(powerUp.x + powerUp.width / 2, powerUp.y + powerUp.height / 2, 12, colors);
-      }
-    }
-
     // Enemy movement and collision
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const enemy = this.enemies[i];
@@ -613,6 +546,8 @@ export class GameEngine {
           this.score += 2; // Bonus points for stomping
           this.config.onScoreUpdate(this.score);
           this.playStompSound();
+          // Spawn colorful explosion particles
+          this.createParticles(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2, 12, ['#f87171', '#fbbf24', '#60a5fa', '#a78bfa', '#34d399', '#fb923c']);
           // Small bounce for player
           this.player.velocityY = -300;
         } else {
@@ -634,14 +569,6 @@ export class GameEngine {
       this.invulnerabilityTimer -= deltaTime * 1000;
       if (this.invulnerabilityTimer <= 0) {
         this.isInvulnerable = false;
-      }
-    }
-
-    // Update power-ups
-    for (let i = this.activePowerUps.length - 1; i >= 0; i--) {
-      this.activePowerUps[i].duration -= deltaTime;
-      if (this.activePowerUps[i].duration <= 0) {
-        this.activePowerUps.splice(i, 1);
       }
     }
 
@@ -719,42 +646,6 @@ export class GameEngine {
       }
     }
 
-    // Draw power-ups
-    for (const powerUp of this.powerUps) {
-      if (!powerUp.collected) {
-        const floatY = powerUp.y + Math.sin(time * 2 + powerUp.floatOffset) * 5;
-        this.ctx.save();
-        
-        // Draw power-up as a mushroom-like shape
-        const centerX = powerUp.x + powerUp.width / 2;
-        const centerY = floatY + powerUp.height / 2;
-        
-        // Glow effect
-        const color = powerUp.powerType === 'speed' ? '#3b82f6' : '#8b5cf6';
-        this.ctx.shadowColor = color;
-        this.ctx.shadowBlur = 15;
-        
-        // Cap (top part)
-        this.ctx.fillStyle = color;
-        this.ctx.beginPath();
-        this.ctx.arc(centerX, centerY - 5, powerUp.width / 2, Math.PI, 0);
-        this.ctx.fill();
-        
-        // Stem (bottom part)
-        this.ctx.fillStyle = '#fef3c7';
-        this.ctx.fillRect(centerX - powerUp.width / 6, centerY - 3, powerUp.width / 3, powerUp.height / 2);
-        
-        // White spots on cap
-        this.ctx.fillStyle = 'white';
-        this.ctx.beginPath();
-        this.ctx.arc(centerX - 6, centerY - 8, 3, 0, Math.PI * 2);
-        this.ctx.arc(centerX + 4, centerY - 8, 2.5, 0, Math.PI * 2);
-        this.ctx.fill();
-        
-        this.ctx.restore();
-      }
-    }
-
     // Draw enemies
     for (const enemy of this.enemies) {
       if (this.images['slime']) {
@@ -784,33 +675,6 @@ export class GameEngine {
         scaledWidth,
         scaledHeight
       );
-      this.ctx.restore();
-    }
-
-    // Draw power-up indicators
-    if (this.activePowerUps.length > 0) {
-      this.ctx.save();
-      this.ctx.translate(this.cameraX, 0);
-      
-      let offsetY = 10;
-      for (const powerUp of this.activePowerUps) {
-        const color = powerUp.type === 'speed' ? '#3b82f6' : '#8b5cf6';
-        const icon = powerUp.type === 'speed' ? '⚡' : '↑';
-        
-        this.ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-        this.ctx.fillRect(10, offsetY, 120, 30);
-        
-        this.ctx.fillStyle = color;
-        this.ctx.font = 'bold 20px Arial';
-        this.ctx.fillText(icon, 20, offsetY + 22);
-        
-        this.ctx.fillStyle = 'white';
-        this.ctx.font = '14px Arial';
-        this.ctx.fillText(`${Math.ceil(powerUp.duration)}s`, 50, offsetY + 21);
-        
-        offsetY += 35;
-      }
-      
       this.ctx.restore();
     }
 
@@ -887,7 +751,6 @@ export class GameEngine {
     this.isInvulnerable = false;
     this.invulnerabilityTimer = 0;
     this.particles = [];
-    this.activePowerUps = [];
     
     // Recreate enemies
     this.enemies = [];
@@ -897,10 +760,6 @@ export class GameEngine {
     
     for (const coin of this.coins) {
       coin.collected = false;
-    }
-    
-    for (const powerUp of this.powerUps) {
-      powerUp.collected = false;
     }
     
     this.config.onScoreUpdate(0);
