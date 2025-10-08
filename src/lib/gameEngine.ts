@@ -30,6 +30,17 @@ interface Coin extends GameObject {
   floatOffset: number;
 }
 
+interface Particle {
+  x: number;
+  y: number;
+  velocityX: number;
+  velocityY: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  size: number;
+}
+
 export class GameEngine {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
@@ -54,6 +65,7 @@ export class GameEngine {
   private isInvulnerable = false;
   private invulnerabilityTimer = 0;
   private lastTime = 0;
+  private particles: Particle[] = [];
   
   // Constants (per second, not per frame)
   private readonly GRAVITY = 1000;
@@ -321,6 +333,60 @@ export class GameEngine {
     });
   }
 
+  private playStompSound() {
+    if (!this.audioContext) return;
+    
+    const oscillator = this.audioContext.createOscillator();
+    const gainNode = this.audioContext.createGain();
+    
+    oscillator.connect(gainNode);
+    gainNode.connect(this.audioContext.destination);
+    
+    // Deep thump sound
+    oscillator.frequency.setValueAtTime(120, this.audioContext.currentTime);
+    oscillator.frequency.exponentialRampToValueAtTime(40, this.audioContext.currentTime + 0.1);
+    
+    oscillator.type = 'sine';
+    
+    gainNode.gain.setValueAtTime(0.3, this.audioContext.currentTime);
+    gainNode.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + 0.15);
+    
+    oscillator.start(this.audioContext.currentTime);
+    oscillator.stop(this.audioContext.currentTime + 0.15);
+  }
+
+  private createParticles(x: number, y: number, count: number, colors: string[]) {
+    for (let i = 0; i < count; i++) {
+      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
+      const speed = 100 + Math.random() * 150;
+      this.particles.push({
+        x,
+        y,
+        velocityX: Math.cos(angle) * speed,
+        velocityY: Math.sin(angle) * speed - 50,
+        life: 1,
+        maxLife: 1,
+        color: colors[Math.floor(Math.random() * colors.length)],
+        size: 3 + Math.random() * 4,
+      });
+    }
+  }
+
+  private updateParticles(deltaTime: number) {
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const particle = this.particles[i];
+      
+      particle.x += particle.velocityX * deltaTime;
+      particle.y += particle.velocityY * deltaTime;
+      particle.velocityY += 500 * deltaTime; // Gravity
+      particle.life -= deltaTime;
+      
+      if (particle.life <= 0) {
+        this.particles.splice(i, 1);
+      }
+    }
+  }
+
   async loadImage(src: string, key: string): Promise<void> {
     return new Promise((resolve, reject) => {
       const img = new Image();
@@ -445,11 +511,14 @@ export class GameEngine {
         this.score++;
         this.config.onScoreUpdate(this.score);
         this.playCoinSound();
+        // Spawn golden sparkle particles
+        this.createParticles(coin.x + coin.width / 2, coin.y + coin.height / 2, 8, ['#fbbf24', '#f59e0b', '#fde047', '#facc15']);
       }
     }
 
     // Enemy movement and collision
-    for (const enemy of this.enemies) {
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const enemy = this.enemies[i];
       enemy.x += enemy.velocityX * enemy.direction * deltaTime * 60;
       
       // Bounce off platform edges
@@ -467,7 +536,24 @@ export class GameEngine {
 
       // Player-enemy collision
       if (this.checkCollision(this.player, enemy) && !this.isInvulnerable) {
-        this.loseLife();
+        // Check if player is jumping on enemy from above
+        const isStomping = this.player.velocityY > 0 && 
+                          this.player.y + this.player.height - 15 < enemy.y;
+        
+        if (isStomping) {
+          // Stomp the enemy!
+          this.enemies.splice(i, 1);
+          this.score += 2; // Bonus points for stomping
+          this.config.onScoreUpdate(this.score);
+          this.playStompSound();
+          // Spawn colorful explosion particles
+          this.createParticles(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2, 12, ['#f87171', '#fbbf24', '#60a5fa', '#a78bfa', '#34d399', '#fb923c']);
+          // Small bounce for player
+          this.player.velocityY = -300;
+        } else {
+          // Hit from the side - take damage
+          this.loseLife();
+        }
       }
     }
 
@@ -485,6 +571,9 @@ export class GameEngine {
         this.isInvulnerable = false;
       }
     }
+
+    // Update particles
+    this.updateParticles(deltaTime);
   }
 
   private loseLife() {
@@ -589,6 +678,20 @@ export class GameEngine {
       this.ctx.restore();
     }
 
+    // Draw particles
+    for (const particle of this.particles) {
+      this.ctx.save();
+      const alpha = particle.life / particle.maxLife;
+      this.ctx.globalAlpha = alpha;
+      this.ctx.fillStyle = particle.color;
+      this.ctx.shadowColor = particle.color;
+      this.ctx.shadowBlur = 10;
+      this.ctx.beginPath();
+      this.ctx.arc(particle.x, particle.y, particle.size, 0, Math.PI * 2);
+      this.ctx.fill();
+      this.ctx.restore();
+    }
+
     // Draw player (with flashing effect when invulnerable)
     if (this.images['player']) {
       this.ctx.save();
@@ -647,6 +750,13 @@ export class GameEngine {
     this.lives = 3;
     this.isInvulnerable = false;
     this.invulnerabilityTimer = 0;
+    this.particles = [];
+    
+    // Recreate enemies
+    this.enemies = [];
+    this.enemies.push({ x: 750, y: 340, width: 40, height: 40, velocityX: 2, direction: 1, type: 'enemy' });
+    this.enemies.push({ x: 1550, y: 410, width: 40, height: 40, velocityX: 2, direction: 1, type: 'enemy' });
+    this.enemies.push({ x: 1850, y: 340, width: 40, height: 40, velocityX: 2, direction: -1, type: 'enemy' });
     
     for (const coin of this.coins) {
       coin.collected = false;
