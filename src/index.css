@@ -6,7 +6,7 @@
 All colors MUST be HSL.
 */
 
-/* Font imported in index.html */
+@import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@300;400;500;600;700&display=swap');
 
 @layer base {
   :root {
@@ -73,7 +73,7 @@ All colors MUST be HSL.
 
   body {
     @apply bg-background text-foreground;
-    font-family: 'Instrument Serif', Georgia, 'Times New Roman', serif;
+    font-family: 'Fredoka', 'Comic Sans MS', cursive, sans-serif;
   }
 }
 
