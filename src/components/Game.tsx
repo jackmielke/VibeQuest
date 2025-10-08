@@ -16,7 +16,7 @@ export const Game = () => {
   const [isGameOver, setIsGameOver] = useState(false);
   const [isGameStarted, setIsGameStarted] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
-  const [startTime, setStartTime] = useState<number | null>(null);
+  const startTimeRef = useRef<number | null>(null);
   const [elapsedTime, setElapsedTime] = useState(0);
   const [finalTime, setFinalTime] = useState(0);
   const [playerName, setPlayerName] = useState('');
@@ -49,8 +49,8 @@ export const Game = () => {
     const game = new GameEngine(canvas, {
       onScoreUpdate: setScore,
       onGameWon: () => {
-        if (startTime) {
-          const completionTime = Math.floor((Date.now() - startTime) / 1000);
+        if (startTimeRef.current) {
+          const completionTime = Math.floor((Date.now() - startTimeRef.current) / 1000);
           setFinalTime(completionTime);
         }
         setIsGameWon(true);
@@ -69,7 +69,7 @@ export const Game = () => {
     ]).then(() => {
       game.init();
       game.start();
-      setStartTime(Date.now());
+      startTimeRef.current = Date.now();
     });
 
     gameEngineRef.current = game;
@@ -81,14 +81,14 @@ export const Game = () => {
 
   // Timer effect
   useEffect(() => {
-    if (!startTime || isGameWon || isGameOver) return;
+    if (!startTimeRef.current || isGameWon || isGameOver) return;
 
     const interval = setInterval(() => {
-      setElapsedTime(Math.floor((Date.now() - startTime) / 1000));
+      setElapsedTime(Math.floor((Date.now() - startTimeRef.current!) / 1000));
     }, 100);
 
     return () => clearInterval(interval);
-  }, [startTime, isGameWon, isGameOver]);
+  }, [isGameWon, isGameOver, isGameStarted]);
 
   const handleRestart = () => {
     setIsGameWon(false);
@@ -96,7 +96,7 @@ export const Game = () => {
     setScore(0);
     setLives(3);
     setElapsedTime(0);
-    setStartTime(Date.now());
+    startTimeRef.current = Date.now();
     setShowNameInput(false);
     setPlayerName('');
     if (gameEngineRef.current) {

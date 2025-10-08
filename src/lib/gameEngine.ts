@@ -99,57 +99,120 @@ export class GameEngine {
     // Stop any existing music
     this.stopBackgroundMusic();
     
-    // Vibey chord progression: C major -> A minor -> F major -> G major
-    const melodyPattern = [
-      { notes: [261.63, 329.63, 392.00], duration: 2 },  // C major
-      { notes: [220.00, 261.63, 329.63], duration: 2 },  // A minor
-      { notes: [174.61, 220.00, 261.63], duration: 2 },  // F major
-      { notes: [196.00, 246.94, 293.66], duration: 2 },  // G major
-    ];
+    // Hip hop beat with kick, snare, and hi-hat pattern
+    const bpm = 90;
+    const beatDuration = 60 / bpm; // Duration of one beat in seconds
     
-    const totalDuration = melodyPattern.reduce((sum, p) => sum + p.duration, 0);
-    let currentTime = this.audioContext.currentTime;
-    
-    // Create looping pattern
     const createLoop = () => {
-      melodyPattern.forEach(pattern => {
-        pattern.notes.forEach((freq, i) => {
-          const osc = this.audioContext!.createOscillator();
-          const oscGain = this.audioContext!.createGain();
-          
-          osc.connect(oscGain);
-          oscGain.connect(this.musicGainNode!);
-          
-          osc.frequency.value = freq;
-          osc.type = 'sine';
-          
-          // Gentle fade in/out for smooth feel
-          oscGain.gain.setValueAtTime(0, currentTime);
-          oscGain.gain.linearRampToValueAtTime(0.08 / pattern.notes.length, currentTime + 0.1);
-          oscGain.gain.setValueAtTime(0.08 / pattern.notes.length, currentTime + pattern.duration - 0.2);
-          oscGain.gain.linearRampToValueAtTime(0, currentTime + pattern.duration);
-          
-          osc.start(currentTime);
-          osc.stop(currentTime + pattern.duration);
-          
-          this.musicOscillators.push(osc);
-        });
+      const startTime = this.audioContext!.currentTime;
+      
+      // Kick drum pattern (beats 1 and 3)
+      [0, 2].forEach(beat => {
+        const kickTime = startTime + beat * beatDuration;
+        const kickOsc = this.audioContext!.createOscillator();
+        const kickGain = this.audioContext!.createGain();
         
-        currentTime += pattern.duration;
+        kickOsc.connect(kickGain);
+        kickGain.connect(this.musicGainNode!);
+        
+        kickOsc.frequency.setValueAtTime(150, kickTime);
+        kickOsc.frequency.exponentialRampToValueAtTime(50, kickTime + 0.05);
+        kickOsc.type = 'sine';
+        
+        kickGain.gain.setValueAtTime(0.6, kickTime);
+        kickGain.gain.exponentialRampToValueAtTime(0.01, kickTime + 0.15);
+        
+        kickOsc.start(kickTime);
+        kickOsc.stop(kickTime + 0.15);
+        this.musicOscillators.push(kickOsc);
+      });
+      
+      // Snare on beat 2 and 4
+      [1, 3].forEach(beat => {
+        const snareTime = startTime + beat * beatDuration;
+        const snareOsc = this.audioContext!.createOscillator();
+        const snareGain = this.audioContext!.createGain();
+        const noiseBuffer = this.audioContext!.createBuffer(1, this.audioContext!.sampleRate * 0.1, this.audioContext!.sampleRate);
+        const noiseData = noiseBuffer.getChannelData(0);
+        for (let i = 0; i < noiseData.length; i++) {
+          noiseData[i] = Math.random() * 2 - 1;
+        }
+        const noise = this.audioContext!.createBufferSource();
+        noise.buffer = noiseBuffer;
+        
+        snareOsc.connect(snareGain);
+        noise.connect(snareGain);
+        snareGain.connect(this.musicGainNode!);
+        
+        snareOsc.frequency.setValueAtTime(200, snareTime);
+        snareOsc.type = 'triangle';
+        
+        snareGain.gain.setValueAtTime(0.4, snareTime);
+        snareGain.gain.exponentialRampToValueAtTime(0.01, snareTime + 0.1);
+        
+        snareOsc.start(snareTime);
+        snareOsc.stop(snareTime + 0.1);
+        noise.start(snareTime);
+        noise.stop(snareTime + 0.08);
+        this.musicOscillators.push(snareOsc);
+      });
+      
+      // Hi-hat pattern (8th notes)
+      [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5].forEach(beat => {
+        const hatTime = startTime + beat * beatDuration;
+        const hatOsc = this.audioContext!.createOscillator();
+        const hatGain = this.audioContext!.createGain();
+        
+        hatOsc.connect(hatGain);
+        hatGain.connect(this.musicGainNode!);
+        
+        hatOsc.frequency.setValueAtTime(8000, hatTime);
+        hatOsc.type = 'square';
+        
+        const volume = beat % 1 === 0 ? 0.15 : 0.08; // Accent on quarter notes
+        hatGain.gain.setValueAtTime(volume, hatTime);
+        hatGain.gain.exponentialRampToValueAtTime(0.01, hatTime + 0.03);
+        
+        hatOsc.start(hatTime);
+        hatOsc.stop(hatTime + 0.03);
+        this.musicOscillators.push(hatOsc);
+      });
+      
+      // Bass line (simple two-note pattern)
+      const bassNotes = [110, 130]; // A2, C3
+      [0, 2].forEach((beat, i) => {
+        const bassTime = startTime + beat * beatDuration;
+        const bassOsc = this.audioContext!.createOscillator();
+        const bassGain = this.audioContext!.createGain();
+        
+        bassOsc.connect(bassGain);
+        bassGain.connect(this.musicGainNode!);
+        
+        bassOsc.frequency.setValueAtTime(bassNotes[i % 2], bassTime);
+        bassOsc.type = 'sawtooth';
+        
+        bassGain.gain.setValueAtTime(0.25, bassTime);
+        bassGain.gain.setValueAtTime(0.25, bassTime + beatDuration - 0.05);
+        bassGain.gain.exponentialRampToValueAtTime(0.01, bassTime + beatDuration);
+        
+        bassOsc.start(bassTime);
+        bassOsc.stop(bassTime + beatDuration);
+        this.musicOscillators.push(bassOsc);
       });
     };
     
-    // Create initial loop and set up recurring loops
+    // Create initial loop
     createLoop();
     
-    // Set up infinite looping
+    // Set up infinite looping every 4 beats
+    const loopDuration = beatDuration * 4;
     const loopInterval = setInterval(() => {
       if (this.animationId) {
         createLoop();
       } else {
         clearInterval(loopInterval);
       }
-    }, totalDuration * 1000);
+    }, loopDuration * 1000);
   }
 
   private stopBackgroundMusic() {
@@ -234,9 +297,9 @@ export class GameEngine {
   private playLevelClearSound() {
     if (!this.audioContext) return;
     
-    // Play a triumphant fanfare with multiple notes
-    const notes = [523, 659, 784, 1047]; // C, E, G, C octave
-    const noteDuration = 0.15;
+    // Short, pleasant victory jingle (much shorter and quieter)
+    const notes = [523, 659, 784]; // C, E, G
+    const noteDuration = 0.12;
     
     notes.forEach((frequency, index) => {
       const oscillator = this.audioContext!.createOscillator();
@@ -246,10 +309,10 @@ export class GameEngine {
       gainNode.connect(this.audioContext!.destination);
       
       oscillator.frequency.setValueAtTime(frequency, this.audioContext!.currentTime);
-      oscillator.type = 'square';
+      oscillator.type = 'sine'; // Softer sine wave instead of square
       
       const startTime = this.audioContext!.currentTime + index * noteDuration;
-      gainNode.gain.setValueAtTime(0.3, startTime);
+      gainNode.gain.setValueAtTime(0.15, startTime); // Much quieter
       gainNode.gain.exponentialRampToValueAtTime(0.01, startTime + noteDuration);
       
       oscillator.start(startTime);
