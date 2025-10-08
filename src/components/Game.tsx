@@ -108,6 +108,22 @@ export const Game = () => {
     setIsGameStarted(true);
   };
 
+  const handleGoHome = () => {
+    if (gameEngineRef.current) {
+      gameEngineRef.current.stop();
+    }
+    setIsGameStarted(false);
+    setIsGameWon(false);
+    setIsGameOver(false);
+    setScore(0);
+    setLives(3);
+    setElapsedTime(0);
+    setFinalTime(0);
+    startTimeRef.current = null;
+    setShowNameInput(false);
+    setPlayerName('');
+  };
+
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
     const secs = seconds % 60;
@@ -231,6 +247,14 @@ export const Game = () => {
             </div>
           </div>
         </div>
+        <button
+          onClick={handleGoHome}
+          className="bg-card/80 backdrop-blur-sm rounded-2xl px-4 hover:bg-card transition-colors flex items-center justify-center"
+          style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.15)' }}
+          title="Back to Home"
+        >
+          <span className="text-2xl">🏠</span>
+        </button>
         <button
           onClick={handleRestart}
           className="bg-card/80 backdrop-blur-sm rounded-2xl px-4 hover:bg-card transition-colors flex items-center justify-center"
