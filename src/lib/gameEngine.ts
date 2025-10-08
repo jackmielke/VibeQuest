@@ -39,6 +39,8 @@ export class GameEngine {
   private images: { [key: string]: HTMLImageElement } = {};
   private touchControls = { left: false, right: false, jump: false };
   private audioContext: AudioContext | null = null;
+  private musicGainNode: GainNode | null = null;
+  private musicOscillators: OscillatorNode[] = [];
   
   // Game state
   private player: Player;
@@ -83,9 +85,82 @@ export class GameEngine {
   private initAudio() {
     try {
       this.audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
+      this.musicGainNode = this.audioContext.createGain();
+      this.musicGainNode.connect(this.audioContext.destination);
+      this.musicGainNode.gain.value = 0.15; // Lower volume for background music
     } catch (e) {
       console.warn('Web Audio API not supported');
     }
+  }
+
+  private startBackgroundMusic() {
+    if (!this.audioContext || !this.musicGainNode) return;
+    
+    // Stop any existing music
+    this.stopBackgroundMusic();
+    
+    // Vibey chord progression: C major -> A minor -> F major -> G major
+    const melodyPattern = [
+      { notes: [261.63, 329.63, 392.00], duration: 2 },  // C major
+      { notes: [220.00, 261.63, 329.63], duration: 2 },  // A minor
+      { notes: [174.61, 220.00, 261.63], duration: 2 },  // F major
+      { notes: [196.00, 246.94, 293.66], duration: 2 },  // G major
+    ];
+    
+    const totalDuration = melodyPattern.reduce((sum, p) => sum + p.duration, 0);
+    let currentTime = this.audioContext.currentTime;
+    
+    // Create looping pattern
+    const createLoop = () => {
+      melodyPattern.forEach(pattern => {
+        pattern.notes.forEach((freq, i) => {
+          const osc = this.audioContext!.createOscillator();
+          const oscGain = this.audioContext!.createGain();
+          
+          osc.connect(oscGain);
+          oscGain.connect(this.musicGainNode!);
+          
+          osc.frequency.value = freq;
+          osc.type = 'sine';
+          
+          // Gentle fade in/out for smooth feel
+          oscGain.gain.setValueAtTime(0, currentTime);
+          oscGain.gain.linearRampToValueAtTime(0.08 / pattern.notes.length, currentTime + 0.1);
+          oscGain.gain.setValueAtTime(0.08 / pattern.notes.length, currentTime + pattern.duration - 0.2);
+          oscGain.gain.linearRampToValueAtTime(0, currentTime + pattern.duration);
+          
+          osc.start(currentTime);
+          osc.stop(currentTime + pattern.duration);
+          
+          this.musicOscillators.push(osc);
+        });
+        
+        currentTime += pattern.duration;
+      });
+    };
+    
+    // Create initial loop and set up recurring loops
+    createLoop();
+    
+    // Set up infinite looping
+    const loopInterval = setInterval(() => {
+      if (this.animationId) {
+        createLoop();
+      } else {
+        clearInterval(loopInterval);
+      }
+    }, totalDuration * 1000);
+  }
+
+  private stopBackgroundMusic() {
+    this.musicOscillators.forEach(osc => {
+      try {
+        osc.stop();
+      } catch (e) {
+        // Oscillator might already be stopped
+      }
+    });
+    this.musicOscillators = [];
   }
 
   private playCoinSound() {
@@ -485,6 +560,7 @@ export class GameEngine {
   start() {
     if (!this.animationId) {
       this.lastTime = 0;
+      this.startBackgroundMusic();
       this.gameLoop(0);
     }
   }
@@ -493,6 +569,7 @@ export class GameEngine {
     if (this.animationId) {
       cancelAnimationFrame(this.animationId);
       this.animationId = null;
+      this.stopBackgroundMusic();
     }
   }
 
