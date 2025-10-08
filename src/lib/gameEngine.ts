@@ -274,24 +274,25 @@ export class GameEngine {
   private playDeathSound() {
     if (!this.audioContext) return;
     
+    // Funny "bonk" sound - quick descending pitch
     const oscillator = this.audioContext.createOscillator();
     const gainNode = this.audioContext.createGain();
     
     oscillator.connect(gainNode);
     gainNode.connect(this.audioContext.destination);
     
-    // Descending sad sound
-    oscillator.frequency.setValueAtTime(400, this.audioContext.currentTime);
-    oscillator.frequency.exponentialRampToValueAtTime(200, this.audioContext.currentTime + 0.2);
-    oscillator.frequency.exponentialRampToValueAtTime(100, this.audioContext.currentTime + 0.5);
+    // Quick downward sweep for comedic effect
+    oscillator.frequency.setValueAtTime(300, this.audioContext.currentTime);
+    oscillator.frequency.exponentialRampToValueAtTime(80, this.audioContext.currentTime + 0.15);
     
-    oscillator.type = 'sawtooth';
+    oscillator.type = 'sine'; // Softer, less harsh
     
-    gainNode.gain.setValueAtTime(0.3, this.audioContext.currentTime);
-    gainNode.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + 0.5);
+    // Quick fade out for "bonk" effect
+    gainNode.gain.setValueAtTime(0.2, this.audioContext.currentTime);
+    gainNode.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + 0.15);
     
     oscillator.start(this.audioContext.currentTime);
-    oscillator.stop(this.audioContext.currentTime + 0.5);
+    oscillator.stop(this.audioContext.currentTime + 0.15);
   }
 
   private playLevelClearSound() {
