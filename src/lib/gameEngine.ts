@@ -546,8 +546,6 @@ export class GameEngine {
           this.score += 2; // Bonus points for stomping
           this.config.onScoreUpdate(this.score);
           this.playStompSound();
-          // Spawn colorful explosion particles
-          this.createParticles(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2, 12, ['#f87171', '#fbbf24', '#60a5fa', '#a78bfa', '#34d399', '#fb923c']);
           // Small bounce for player
           this.player.velocityY = -300;
         } else {
