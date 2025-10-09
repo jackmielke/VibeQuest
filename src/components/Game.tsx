@@ -56,10 +56,14 @@ export const Game = () => {
           const completionTime = Math.floor((Date.now() - startTimeRef.current) / 1000);
           setFinalTime(completionTime);
         }
+        setIsGameRunning(false);
         setIsGameWon(true);
       },
       onLifeLost: setLives,
-      onGameOver: () => setIsGameOver(true),
+      onGameOver: () => {
+        setIsGameRunning(false);
+        setIsGameOver(true);
+      },
       onLevelComplete: (level, total) => {
         setCurrentLevel(level + 1);
       },
@@ -68,6 +72,7 @@ export const Game = () => {
           const completionTime = Math.floor((Date.now() - startTimeRef.current) / 1000);
           setFinalTime(completionTime);
         }
+        setIsGameRunning(false);
         setIsGameWon(true);
       },
     });
