@@ -25,6 +25,7 @@ export const Game = () => {
   const [finalTime, setFinalTime] = useState(0);
   const [playerName, setPlayerName] = useState('');
   const [showNameInput, setShowNameInput] = useState(false);
+  const [hasSubmitted, setHasSubmitted] = useState(false);
   const [leaderboard, setLeaderboard] = useState<Array<{name: string, time: number, score: number, date: string}>>([]);
 
   useEffect(() => {
@@ -161,6 +162,7 @@ export const Game = () => {
     startTimeRef.current = null;
     setShowNameInput(false);
     setPlayerName('');
+    setHasSubmitted(false);
   };
 
   const formatTime = (seconds: number) => {
@@ -184,6 +186,7 @@ export const Game = () => {
       localStorage.setItem('leaderboard', JSON.stringify(existingLeaderboard.slice(0, 10)));
       setLeaderboard(existingLeaderboard.slice(0, 10));
       setShowNameInput(false);
+      setHasSubmitted(true);
     }
   };
 
@@ -399,12 +402,14 @@ export const Game = () => {
             
             {!showNameInput ? (
               <div className="space-y-4">
-                <button 
-                  onClick={() => setShowNameInput(true)} 
-                  className="game-button text-xl w-full"
-                >
-                  Submit to Leaderboard
-                </button>
+                {!hasSubmitted && (
+                  <button 
+                    onClick={() => setShowNameInput(true)} 
+                    className="game-button text-xl w-full"
+                  >
+                    Submit to Leaderboard
+                  </button>
+                )}
                 <button 
                   onClick={handleRestart} 
                   className="game-button text-xl w-full bg-secondary hover:bg-secondary/80"
