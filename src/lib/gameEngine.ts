@@ -81,6 +81,7 @@ export class GameEngine {
   private lastTime = 0;
   private particles: Particle[] = [];
   private currentWorld = 0;
+  private startingWorld = 0;
   private currentWorldData: WorldData | null = null;
   
   // Powerup state
@@ -444,8 +445,9 @@ export class GameEngine {
     });
   }
 
-  init() {
-    this.loadWorld(0);
+  init(startingWorld: number = 0) {
+    this.startingWorld = startingWorld;
+    this.loadWorld(startingWorld);
   }
 
   private loadWorld(worldIndex: number) {
@@ -992,7 +994,7 @@ export class GameEngine {
     this.config.onScoreUpdate(0);
     this.config.onLifeLost(3);
     
-    this.loadWorld(0);
+    this.loadWorld(this.startingWorld);
     this.start();
   }
 

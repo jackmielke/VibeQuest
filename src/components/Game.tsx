@@ -17,6 +17,7 @@ export const Game = () => {
   const [isGameOver, setIsGameOver] = useState(false);
   const [isGameStarted, setIsGameStarted] = useState(false);
   const [isGameRunning, setIsGameRunning] = useState(false);
+  const [selectedLevel, setSelectedLevel] = useState<number | null>(null);
   const [isMobile, setIsMobile] = useState(false);
   const [currentLevel, setCurrentLevel] = useState(1);
   const [totalLevels, setTotalLevels] = useState(1);
@@ -48,7 +49,7 @@ export const Game = () => {
   }, []);
 
   useEffect(() => {
-    if (!canvasRef.current || !isGameStarted) return;
+    if (!canvasRef.current || !isGameStarted || selectedLevel === null) return;
 
     const canvas = canvasRef.current;
     const game = new GameEngine(canvas, {
@@ -97,11 +98,11 @@ export const Game = () => {
       game.loadImage(portalSprite, 'portal'),
       game.loadImage(skyBackground, 'background'),
     ]).then(() => {
-      game.init();
+      game.init(selectedLevel);
       game.start();
       startTimeRef.current = Date.now();
       setTotalLevels(game.getTotalWorlds());
-      setCurrentLevel(1);
+      setCurrentLevel(selectedLevel + 1);
       setIsGameRunning(true);
     });
 
@@ -112,7 +113,7 @@ export const Game = () => {
       setIsGameRunning(false);
       startTimeRef.current = null;
     };
-  }, [isGameStarted]);
+  }, [isGameStarted, selectedLevel]);
 
   // Timer effect
   useEffect(() => {
@@ -143,7 +144,8 @@ export const Game = () => {
     }
   };
 
-  const handleStart = () => {
+  const handleStart = (levelIndex: number) => {
+    setSelectedLevel(levelIndex);
     setIsGameStarted(true);
   };
 
@@ -163,6 +165,7 @@ export const Game = () => {
     setShowNameInput(false);
     setPlayerName('');
     setHasSubmitted(false);
+    setSelectedLevel(null);
   };
 
   const formatTime = (seconds: number) => {
@@ -222,11 +225,31 @@ export const Game = () => {
             </div>
             
             <div className="flex flex-col items-center gap-6">
-              <button 
-                onClick={handleStart} 
-                className="game-button text-xl md:text-2xl px-12 md:px-16 py-4 md:py-5 hover:scale-105 transition-transform shadow-lg">
-                Start Game
-              </button>
+              <div className="text-center mb-2">
+                <p className="text-white/90 text-lg md:text-xl font-semibold mb-4">Choose Your World</p>
+                <div className="grid grid-cols-2 gap-4">
+                  <button 
+                    onClick={() => handleStart(0)} 
+                    className="game-button text-lg md:text-xl px-8 py-4 hover:scale-105 transition-transform shadow-lg bg-gradient-to-r from-green-500 to-blue-500">
+                    🏝️ Sky Islands
+                  </button>
+                  <button 
+                    onClick={() => handleStart(1)} 
+                    className="game-button text-lg md:text-xl px-8 py-4 hover:scale-105 transition-transform shadow-lg bg-gradient-to-r from-purple-500 to-pink-500">
+                    🏰 Cloud Castles
+                  </button>
+                  <button 
+                    onClick={() => handleStart(2)} 
+                    className="game-button text-lg md:text-xl px-8 py-4 hover:scale-105 transition-transform shadow-lg bg-gradient-to-r from-gray-700 to-blue-600">
+                    ⚡ Storm Realm
+                  </button>
+                  <button 
+                    onClick={() => handleStart(3)} 
+                    className="game-button text-lg md:text-xl px-8 py-4 hover:scale-105 transition-transform shadow-lg bg-gradient-to-r from-black to-purple-900 border-2 border-cyan-400">
+                    🌌 Void Peaks
+                  </button>
+                </div>
+              </div>
               
               <div className="text-white/80 text-sm md:text-base bg-white/10 backdrop-blur-md rounded-xl px-6 md:px-8 py-3 md:py-4 border border-white/20">
                 <p className="font-semibold mb-1 text-white">Controls</p>
