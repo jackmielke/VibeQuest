@@ -37,6 +37,12 @@ interface Coin extends GameObject {
   floatOffset: number;
 }
 
+interface Powerup extends GameObject {
+  collected: boolean;
+  powerupType: 'doubleJump';
+  floatOffset: number;
+}
+
 interface Particle {
   x: number;
   y: number;
@@ -65,6 +71,7 @@ export class GameEngine {
   private platforms: GameObject[] = [];
   private coins: Coin[] = [];
   private enemies: Enemy[] = [];
+  private powerups: Powerup[] = [];
   private goal: GameObject | null = null;
   private score = 0;
   private cameraX = 0;
@@ -75,6 +82,11 @@ export class GameEngine {
   private particles: Particle[] = [];
   private currentWorld = 0;
   private currentWorldData: WorldData | null = null;
+  
+  // Powerup state
+  private hasDoubleJump = false;
+  private doubleJumpTimer = 0;
+  private hasUsedDoubleJump = false;
   
   // Constants (per second, not per frame)
   private readonly GRAVITY = 1000;
@@ -342,6 +354,30 @@ export class GameEngine {
     });
   }
 
+  private playPowerupSound() {
+    if (!this.audioContext) return;
+    
+    // Uplifting powerup sound - ascending notes
+    const notes = [523, 659, 784, 1047]; // C5, E5, G5, C6
+    notes.forEach((freq, i) => {
+      const oscillator = this.audioContext!.createOscillator();
+      const gainNode = this.audioContext!.createGain();
+      
+      oscillator.connect(gainNode);
+      gainNode.connect(this.audioContext!.destination);
+      
+      const startTime = this.audioContext!.currentTime + (i * 0.08);
+      oscillator.frequency.setValueAtTime(freq, startTime);
+      oscillator.type = 'sine';
+      
+      gainNode.gain.setValueAtTime(0.3, startTime);
+      gainNode.gain.exponentialRampToValueAtTime(0.01, startTime + 0.2);
+      
+      oscillator.start(startTime);
+      oscillator.stop(startTime + 0.2);
+    });
+  }
+
   private playStompSound() {
     if (!this.audioContext) return;
     
@@ -427,6 +463,7 @@ export class GameEngine {
     this.platforms = [];
     this.coins = [];
     this.enemies = [];
+    this.powerups = [];
     this.particles = [];
 
     // Set player start position
@@ -443,13 +480,29 @@ export class GameEngine {
 
     // Load coins
     world.coins.forEach(c => {
-      this.coins.push({ ...c, type: 'coin', collected: false });
+      this.coins.push({ ...c, type: 'coin', collected: false, floatOffset: 0 });
     });
 
     // Load enemies
     world.enemies.forEach(e => {
       this.enemies.push({ ...e, type: 'enemy' });
     });
+    
+    // Spawn double jump powerup (rare - 1 per level in a good spot)
+    if (world.platforms.length > 3) {
+      const platformIndex = Math.floor(world.platforms.length * 0.6); // Spawn on a platform ~60% through level
+      const platform = world.platforms[platformIndex];
+      this.powerups.push({
+        x: platform.x + platform.width / 2 - 20,
+        y: platform.y - 50,
+        width: 40,
+        height: 40,
+        type: 'powerup',
+        powerupType: 'doubleJump',
+        collected: false,
+        floatOffset: 0
+      });
+    }
 
     // Load goal
     this.goal = { ...world.goal, type: 'goal' };
@@ -490,11 +543,29 @@ export class GameEngine {
       this.player.velocityX *= Math.pow(this.FRICTION, deltaTime * 60);
     }
 
-    if ((this.keys[' '] || this.keys['ArrowUp'] || this.touchControls.jump) && !this.player.isJumping) {
-      this.player.velocityY = this.JUMP_FORCE;
-      this.player.isJumping = true;
-      this.touchControls.jump = false; // Reset jump to prevent continuous jumping
-      this.playJumpSound();
+    // Handle jumping with double jump support
+    if (this.keys[' '] || this.keys['ArrowUp'] || this.touchControls.jump) {
+      if (!this.player.isJumping) {
+        // Regular jump
+        this.player.velocityY = this.JUMP_FORCE;
+        this.player.isJumping = true;
+        this.hasUsedDoubleJump = false; // Reset double jump when on ground
+        this.touchControls.jump = false;
+        this.playJumpSound();
+      } else if (this.hasDoubleJump && !this.hasUsedDoubleJump && this.player.isJumping) {
+        // Double jump!
+        this.player.velocityY = this.JUMP_FORCE * 0.9; // Slightly weaker than first jump
+        this.hasUsedDoubleJump = true;
+        this.touchControls.jump = false;
+        this.playJumpSound();
+        // Create sparkle effect
+        this.createParticles(
+          this.player.x + this.player.width / 2,
+          this.player.y + this.player.height,
+          12,
+          ['#60a5fa', '#3b82f6', '#93c5fd', '#dbeafe']
+        );
+      }
     }
   }
 
@@ -544,6 +615,32 @@ export class GameEngine {
         this.playCoinSound();
         // Spawn golden sparkle particles
         this.createParticles(coin.x + coin.width / 2, coin.y + coin.height / 2, 8, ['#fbbf24', '#f59e0b', '#fde047', '#facc15']);
+      }
+    }
+    
+    // Powerup collection
+    for (const powerup of this.powerups) {
+      if (!powerup.collected && this.checkCollision(this.player, powerup)) {
+        powerup.collected = true;
+        this.hasDoubleJump = true;
+        this.doubleJumpTimer = 10; // 10 seconds duration
+        this.playPowerupSound();
+        // Spawn blue sparkle particles
+        this.createParticles(
+          powerup.x + powerup.width / 2, 
+          powerup.y + powerup.height / 2, 
+          20, 
+          ['#60a5fa', '#3b82f6', '#93c5fd', '#dbeafe', '#ffffff']
+        );
+      }
+    }
+    
+    // Update powerup timer
+    if (this.hasDoubleJump) {
+      this.doubleJumpTimer -= deltaTime;
+      if (this.doubleJumpTimer <= 0) {
+        this.hasDoubleJump = false;
+        this.doubleJumpTimer = 0;
       }
     }
 
@@ -716,6 +813,42 @@ export class GameEngine {
         }
       }
     }
+    
+    // Draw powerups
+    for (const powerup of this.powerups) {
+      if (!powerup.collected) {
+        const floatY = powerup.y + Math.sin(time * 3 + powerup.floatOffset) * 8;
+        const pulseScale = 1 + Math.sin(time * 4 + powerup.floatOffset) * 0.1;
+        
+        this.ctx.save();
+        this.ctx.translate(powerup.x + powerup.width / 2, floatY + powerup.height / 2);
+        this.ctx.scale(pulseScale, pulseScale);
+        
+        // Draw glowing aura
+        const gradient = this.ctx.createRadialGradient(0, 0, 0, 0, 0, 25);
+        gradient.addColorStop(0, '#60a5fa');
+        gradient.addColorStop(0.5, '#3b82f6');
+        gradient.addColorStop(1, 'rgba(59, 130, 246, 0.2)');
+        
+        this.ctx.fillStyle = gradient;
+        this.ctx.shadowColor = '#3b82f6';
+        this.ctx.shadowBlur = 20;
+        this.ctx.beginPath();
+        this.ctx.arc(0, 0, 20, 0, Math.PI * 2);
+        this.ctx.fill();
+        
+        // Draw double jump icon
+        this.ctx.fillStyle = '#ffffff';
+        this.ctx.font = 'bold 24px Arial';
+        this.ctx.textAlign = 'center';
+        this.ctx.textBaseline = 'middle';
+        this.ctx.shadowColor = '#000000';
+        this.ctx.shadowBlur = 5;
+        this.ctx.fillText('⇈', 0, 0);
+        
+        this.ctx.restore();
+      }
+    }
 
     // Draw enemies
     for (const enemy of this.enemies) {
@@ -779,9 +912,32 @@ export class GameEngine {
       this.ctx.restore();
     }
 
-    // Draw player (with flashing effect when invulnerable)
+    // Draw player (with flashing effect when invulnerable and aura when double jump is active)
     if (this.images['player']) {
       this.ctx.save();
+      
+      // Draw double jump aura if active
+      if (this.hasDoubleJump) {
+        const auraIntensity = 0.3 + Math.sin(time * 4) * 0.2;
+        const gradient = this.ctx.createRadialGradient(
+          this.player.x + this.player.width / 2,
+          this.player.y + this.player.height / 2,
+          0,
+          this.player.x + this.player.width / 2,
+          this.player.y + this.player.height / 2,
+          this.player.width * 0.8
+        );
+        gradient.addColorStop(0, `rgba(96, 165, 250, ${auraIntensity})`);
+        gradient.addColorStop(1, 'rgba(96, 165, 250, 0)');
+        
+        this.ctx.fillStyle = gradient;
+        this.ctx.fillRect(
+          this.player.x - 10,
+          this.player.y - 10,
+          this.player.width + 20,
+          this.player.height + 20
+        );
+      }
       
       // Flash effect during invulnerability
       if (this.isInvulnerable && Math.floor(this.invulnerabilityTimer / 10) % 2 === 0) {
