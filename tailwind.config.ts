@@ -16,6 +16,7 @@ export default {
       fontFamily: {
         fredoka: ['Fredoka', 'Comic Sans MS', 'cursive', 'sans-serif'],
         pixelify: ['Pixelify Sans', 'monospace', 'sans-serif'],
+        instrument: ['"Instrument Serif"', 'serif'],
       },
       colors: {
         border: "hsl(var(--border))",

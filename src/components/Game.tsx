@@ -55,12 +55,20 @@ export const Game = () => {
         if (startTimeRef.current) {
           const completionTime = Math.floor((Date.now() - startTimeRef.current) / 1000);
           setFinalTime(completionTime);
+          setElapsedTime(completionTime);
+          startTimeRef.current = null;
         }
         setIsGameRunning(false);
         setIsGameWon(true);
       },
       onLifeLost: setLives,
       onGameOver: () => {
+        if (startTimeRef.current) {
+          const completionTime = Math.floor((Date.now() - startTimeRef.current) / 1000);
+          setFinalTime(completionTime);
+          setElapsedTime(completionTime);
+          startTimeRef.current = null;
+        }
         setIsGameRunning(false);
         setIsGameOver(true);
       },
@@ -71,6 +79,8 @@ export const Game = () => {
         if (startTimeRef.current) {
           const completionTime = Math.floor((Date.now() - startTimeRef.current) / 1000);
           setFinalTime(completionTime);
+          setElapsedTime(completionTime);
+          startTimeRef.current = null;
         }
         setIsGameRunning(false);
         setIsGameWon(true);
@@ -97,6 +107,8 @@ export const Game = () => {
 
     return () => {
       game.stop();
+      setIsGameRunning(false);
+      startTimeRef.current = null;
     };
   }, [isGameStarted]);
 
