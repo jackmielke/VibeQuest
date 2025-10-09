@@ -27,6 +27,9 @@ interface Player extends GameObject {
 interface Enemy extends GameObject {
   velocityX: number;
   direction: number;
+  isDying?: boolean;
+  deathTimer?: number;
+  squashScale?: number;
 }
 
 interface Coin extends GameObject {
@@ -547,6 +550,23 @@ export class GameEngine {
     // Enemy movement and collision
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const enemy = this.enemies[i];
+      
+      // Handle death animation
+      if (enemy.isDying) {
+        enemy.deathTimer! -= deltaTime;
+        // Squash down quickly (0.1s), then fade the rest
+        if (enemy.deathTimer! > 0.2) {
+          enemy.squashScale = 1 - ((0.3 - enemy.deathTimer!) / 0.1) * 0.8; // Squash to 20% height
+        }
+        
+        if (enemy.deathTimer! <= 0) {
+          this.enemies.splice(i, 1);
+          continue;
+        }
+        // Skip movement and collision while dying
+        continue;
+      }
+      
       enemy.x += enemy.velocityX * enemy.direction * deltaTime * 60;
       
       // Bounce off platform edges
@@ -569,8 +589,19 @@ export class GameEngine {
                           this.player.y + this.player.height - 15 < enemy.y;
         
         if (isStomping) {
-          // Stomp the enemy!
-          this.enemies.splice(i, 1);
+          // Stomp the enemy - trigger death animation!
+          enemy.isDying = true;
+          enemy.deathTimer = 0.3; // 0.3 seconds death animation
+          enemy.squashScale = 1;
+          
+          // Create particle burst effect
+          this.createParticles(
+            enemy.x + enemy.width / 2, 
+            enemy.y + enemy.height / 2, 
+            12, 
+            ['#a855f7', '#c084fc', '#e879f9', '#f0abfc'] // Purple particles for slime enemies
+          );
+          
           this.score += 2; // Bonus points for stomping
           this.config.onScoreUpdate(this.score);
           this.playStompSound();
@@ -690,6 +721,22 @@ export class GameEngine {
     for (const enemy of this.enemies) {
       if (this.images['slime']) {
         this.ctx.save();
+        
+        // Apply death animation effects
+        if (enemy.isDying) {
+          const opacity = Math.max(0, enemy.deathTimer! / 0.3);
+          this.ctx.globalAlpha = opacity;
+          
+          // Apply squash effect
+          const squashScale = enemy.squashScale || 1;
+          const centerX = enemy.x + enemy.width / 2;
+          const centerY = enemy.y + enemy.height;
+          
+          this.ctx.translate(centerX, centerY);
+          this.ctx.scale(1 + (1 - squashScale) * 0.5, squashScale); // Wider when squashed
+          this.ctx.translate(-centerX, -centerY);
+        }
+        
         if (enemy.direction < 0) {
           this.ctx.scale(-1, 1);
           this.ctx.drawImage(this.images['slime'], -enemy.x - enemy.width, enemy.y, enemy.width, enemy.height);
