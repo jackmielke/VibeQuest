@@ -1,4 +1,4 @@
-import { LEVELS, type LevelData } from './levels';
+import { WORLDS, type WorldData } from './levels';
 
 interface GameConfig {
   onScoreUpdate: (score: number) => void;
@@ -70,7 +70,8 @@ export class GameEngine {
   private invulnerabilityTimer = 0;
   private lastTime = 0;
   private particles: Particle[] = [];
-  private currentLevel = 0;
+  private currentWorld = 0;
+  private currentWorldData: WorldData | null = null;
   
   // Constants (per second, not per frame)
   private readonly GRAVITY = 1000;
@@ -405,59 +406,60 @@ export class GameEngine {
   }
 
   init() {
-    this.loadLevel(0);
+    this.loadWorld(0);
   }
 
-  private loadLevel(levelIndex: number) {
-    if (levelIndex >= LEVELS.length) {
+  private loadWorld(worldIndex: number) {
+    if (worldIndex >= WORLDS.length) {
       this.config.onAllLevelsComplete();
       this.stop();
       return;
     }
 
-    this.currentLevel = levelIndex;
-    const level = LEVELS[levelIndex];
+    this.currentWorld = worldIndex;
+    const world = WORLDS[worldIndex];
+    this.currentWorldData = world;
 
-    // Clear existing level data
+    // Clear existing world data
     this.platforms = [];
     this.coins = [];
     this.enemies = [];
     this.particles = [];
 
     // Set player start position
-    this.player.x = level.playerStart.x;
-    this.player.y = level.playerStart.y;
+    this.player.x = world.playerStart.x;
+    this.player.y = world.playerStart.y;
     this.player.velocityX = 0;
     this.player.velocityY = 0;
     this.cameraX = 0;
 
     // Load platforms
-    level.platforms.forEach(p => {
+    world.platforms.forEach(p => {
       this.platforms.push({ ...p, type: 'platform' });
     });
 
     // Load coins
-    level.coins.forEach(c => {
+    world.coins.forEach(c => {
       this.coins.push({ ...c, type: 'coin', collected: false });
     });
 
     // Load enemies
-    level.enemies.forEach(e => {
+    world.enemies.forEach(e => {
       this.enemies.push({ ...e, type: 'enemy' });
     });
 
     // Load goal
-    this.goal = { ...level.goal, type: 'goal' };
+    this.goal = { ...world.goal, type: 'goal' };
   }
 
-  private nextLevel() {
-    this.currentLevel++;
-    if (this.currentLevel >= LEVELS.length) {
+  private nextWorld() {
+    this.currentWorld++;
+    if (this.currentWorld >= WORLDS.length) {
       this.config.onAllLevelsComplete();
       this.stop();
     } else {
-      this.config.onLevelComplete(this.currentLevel, LEVELS.length);
-      this.loadLevel(this.currentLevel);
+      this.config.onLevelComplete(this.currentWorld, WORLDS.length);
+      this.loadWorld(this.currentWorld);
     }
   }
 
@@ -584,11 +586,11 @@ export class GameEngine {
     // Goal collision
     if (this.goal && this.checkCollision(this.player, this.goal)) {
       this.playLevelClearSound();
-      if (this.currentLevel === LEVELS.length - 1) {
+      if (this.currentWorld === WORLDS.length - 1) {
         this.config.onGameWon();
         this.stop();
       } else {
-        this.nextLevel();
+        this.nextWorld();
       }
     }
 
@@ -636,8 +638,15 @@ export class GameEngine {
     // Clear canvas
     this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
 
-    // Draw background
-    if (this.images['background']) {
+    // Draw themed background
+    if (this.currentWorldData) {
+      const gradient = this.ctx.createLinearGradient(0, 0, 0, this.canvas.height);
+      const colors = this.currentWorldData.theme.background.match(/hsl\([^)]+\)|#[0-9A-Fa-f]{6}/g) || ['#87CEEB', '#E0F6FF'];
+      gradient.addColorStop(0, colors[0]);
+      gradient.addColorStop(1, colors[1] || colors[0]);
+      this.ctx.fillStyle = gradient;
+      this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    } else if (this.images['background']) {
       const bgX = -this.cameraX * 0.3;
       this.ctx.drawImage(this.images['background'], bgX, 0, this.canvas.width * 2, this.canvas.height);
     }
@@ -646,16 +655,19 @@ export class GameEngine {
     this.ctx.save();
     this.ctx.translate(-this.cameraX, 0);
 
-    // Draw platforms
+    // Draw themed platforms
     for (const platform of this.platforms) {
-      this.ctx.fillStyle = '#4ade80';
-      this.ctx.shadowColor = 'rgba(74, 222, 128, 0.3)';
+      const platformColor = this.currentWorldData?.theme.platformColor || '#4ade80';
+      this.ctx.fillStyle = platformColor;
+      this.ctx.shadowColor = platformColor + '40';
       this.ctx.shadowBlur = 10;
       this.ctx.fillRect(platform.x, platform.y, platform.width, platform.height);
       
       // Platform top highlight
-      this.ctx.fillStyle = '#86efac';
+      this.ctx.globalAlpha = 0.3;
+      this.ctx.fillStyle = '#ffffff';
       this.ctx.fillRect(platform.x, platform.y, platform.width, 8);
+      this.ctx.globalAlpha = 1;
       this.ctx.shadowBlur = 0;
     }
 
@@ -777,15 +789,19 @@ export class GameEngine {
     this.config.onScoreUpdate(0);
     this.config.onLifeLost(3);
     
-    this.loadLevel(0);
+    this.loadWorld(0);
     this.start();
   }
 
-  getCurrentLevel(): number {
-    return this.currentLevel + 1; // Return 1-indexed for display
+  getCurrentWorld(): number {
+    return this.currentWorld + 1; // Return 1-indexed for display
   }
 
-  getTotalLevels(): number {
-    return LEVELS.length;
+  getWorldName(): string {
+    return this.currentWorldData?.name || '';
+  }
+
+  getTotalWorlds(): number {
+    return WORLDS.length;
   }
 }

@@ -1,4 +1,10 @@
-export interface LevelData {
+export interface WorldData {
+  name: string;
+  theme: {
+    background: string; // Gradient for sky
+    platformColor: string;
+    accentColor: string;
+  };
   platforms: Array<{ x: number; y: number; width: number; height: number }>;
   coins: Array<{ x: number; y: number; width: number; height: number; floatOffset: number }>;
   enemies: Array<{ x: number; y: number; width: number; height: number; velocityX: number; direction: number }>;
@@ -6,9 +12,15 @@ export interface LevelData {
   playerStart: { x: number; y: number };
 }
 
-export const LEVELS: LevelData[] = [
-  // Level 1: Tutorial - Easy jumps and a few coins
+export const WORLDS: WorldData[] = [
+  // World 1: Sky Islands - Sky searching for a new home
   {
+    name: "Sky Islands",
+    theme: {
+      background: "linear-gradient(to bottom, #87CEEB 0%, #E0F6FF 100%)",
+      platformColor: "#90EE90",
+      accentColor: "#FFD700",
+    },
     playerStart: { x: 100, y: 100 },
     platforms: [
       { x: 0, y: 500, width: 400, height: 100 },
@@ -38,8 +50,14 @@ export const LEVELS: LevelData[] = [
     goal: { x: 2550, y: 320, width: 80, height: 80 },
   },
 
-  // Level 2: Higher platforms and more enemies
+  // World 2: Cloud Castles - Majestic floating fortresses
   {
+    name: "Cloud Castles",
+    theme: {
+      background: "linear-gradient(to bottom, #9B59B6 0%, #E8DAEF 100%)",
+      platformColor: "#DAA520",
+      accentColor: "#FF69B4",
+    },
     playerStart: { x: 100, y: 100 },
     platforms: [
       { x: 0, y: 500, width: 300, height: 100 },
@@ -75,8 +93,14 @@ export const LEVELS: LevelData[] = [
     goal: { x: 2750, y: 340, width: 80, height: 80 },
   },
 
-  // Level 3: Long jumps and narrow platforms
+  // World 3: Storm Realm - The final challenge
   {
+    name: "Storm Realm",
+    theme: {
+      background: "linear-gradient(to bottom, #2C3E50 0%, #34495E 100%)",
+      platformColor: "#5DADE2",
+      accentColor: "#F39C12",
+    },
     playerStart: { x: 100, y: 100 },
     platforms: [
       { x: 0, y: 500, width: 300, height: 100 },
