@@ -6,6 +6,7 @@ import slimeSprite from '@/assets/slime-enemy.png';
 import portalSprite from '@/assets/goal-portal.png';
 import skyBackground from '@/assets/sky-background.png';
 import landingBackground from '@/assets/landing-background.png';
+import robotMascot from '@/assets/robot-mascot.png';
 
 export const Game = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -198,6 +199,14 @@ export const Game = () => {
         }}
       >
         <div className="min-h-screen flex flex-col items-center justify-center py-12 px-4 relative z-10">
+          {/* Robot Mascot - Subtle corner decoration */}
+          <img 
+            src={robotMascot} 
+            alt="Sky Explorer Robot" 
+            className="absolute bottom-4 right-4 w-24 h-24 sm:w-32 sm:h-32 md:w-40 md:h-40 object-contain opacity-70 hover:opacity-100 transition-all duration-500 hover:scale-110 pointer-events-none select-none"
+            style={{ filter: 'drop-shadow(0 4px 20px rgba(255, 165, 0, 0.3))' }}
+          />
+          
           {/* Hero Section with Glassmorphic Box */}
           <div className="text-center space-y-8 mb-16 bg-white/10 backdrop-blur-xl border border-white/20 rounded-3xl p-8 md:p-12 shadow-2xl">
             <div className="space-y-4">
