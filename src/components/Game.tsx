@@ -15,6 +15,7 @@ export const Game = () => {
   const [isGameWon, setIsGameWon] = useState(false);
   const [isGameOver, setIsGameOver] = useState(false);
   const [isGameStarted, setIsGameStarted] = useState(false);
+  const [isGameRunning, setIsGameRunning] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const [currentLevel, setCurrentLevel] = useState(1);
   const [totalLevels, setTotalLevels] = useState(1);
@@ -84,6 +85,7 @@ export const Game = () => {
       startTimeRef.current = Date.now();
       setTotalLevels(game.getTotalLevels());
       setCurrentLevel(1);
+      setIsGameRunning(true);
     });
 
     gameEngineRef.current = game;
@@ -95,14 +97,16 @@ export const Game = () => {
 
   // Timer effect
   useEffect(() => {
-    if (!startTimeRef.current || isGameWon || isGameOver) return;
+    if (!isGameRunning || isGameWon || isGameOver) return;
 
     const interval = setInterval(() => {
-      setElapsedTime(Math.floor((Date.now() - startTimeRef.current!) / 1000));
+      if (startTimeRef.current) {
+        setElapsedTime(Math.floor((Date.now() - startTimeRef.current) / 1000));
+      }
     }, 100);
 
     return () => clearInterval(interval);
-  }, [isGameWon, isGameOver, isGameStarted]);
+  }, [isGameRunning, isGameWon, isGameOver]);
 
   const handleRestart = () => {
     setIsGameWon(false);
@@ -111,6 +115,7 @@ export const Game = () => {
     setLives(3);
     setElapsedTime(0);
     setCurrentLevel(1);
+    setIsGameRunning(true);
     startTimeRef.current = Date.now();
     setShowNameInput(false);
     setPlayerName('');
@@ -128,6 +133,7 @@ export const Game = () => {
       gameEngineRef.current.stop();
     }
     setIsGameStarted(false);
+    setIsGameRunning(false);
     setIsGameWon(false);
     setIsGameOver(false);
     setScore(0);
