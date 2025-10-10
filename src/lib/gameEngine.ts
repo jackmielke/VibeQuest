@@ -346,23 +346,55 @@ export class GameEngine {
   private playStompSound() {
     if (!this.audioContext) return;
     
-    const oscillator = this.audioContext.createOscillator();
-    const gainNode = this.audioContext.createGain();
+    // Fun cartoonish "squash" sound with multiple layers
     
-    oscillator.connect(gainNode);
-    gainNode.connect(this.audioContext.destination);
+    // Layer 1: Quick descending "bonk"
+    const bonkOsc = this.audioContext.createOscillator();
+    const bonkGain = this.audioContext.createGain();
+    bonkOsc.connect(bonkGain);
+    bonkGain.connect(this.audioContext.destination);
     
-    // Deep thump sound
-    oscillator.frequency.setValueAtTime(120, this.audioContext.currentTime);
-    oscillator.frequency.exponentialRampToValueAtTime(40, this.audioContext.currentTime + 0.1);
+    bonkOsc.frequency.setValueAtTime(800, this.audioContext.currentTime);
+    bonkOsc.frequency.exponentialRampToValueAtTime(150, this.audioContext.currentTime + 0.08);
+    bonkOsc.type = 'square';
     
-    oscillator.type = 'sine';
+    bonkGain.gain.setValueAtTime(0.3, this.audioContext.currentTime);
+    bonkGain.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + 0.1);
     
-    gainNode.gain.setValueAtTime(0.3, this.audioContext.currentTime);
-    gainNode.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + 0.15);
+    bonkOsc.start(this.audioContext.currentTime);
+    bonkOsc.stop(this.audioContext.currentTime + 0.1);
     
-    oscillator.start(this.audioContext.currentTime);
-    oscillator.stop(this.audioContext.currentTime + 0.15);
+    // Layer 2: Bass "thump" for impact
+    const thumpOsc = this.audioContext.createOscillator();
+    const thumpGain = this.audioContext.createGain();
+    thumpOsc.connect(thumpGain);
+    thumpGain.connect(this.audioContext.destination);
+    
+    thumpOsc.frequency.setValueAtTime(120, this.audioContext.currentTime);
+    thumpOsc.frequency.exponentialRampToValueAtTime(30, this.audioContext.currentTime + 0.12);
+    thumpOsc.type = 'sine';
+    
+    thumpGain.gain.setValueAtTime(0.4, this.audioContext.currentTime);
+    thumpGain.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + 0.15);
+    
+    thumpOsc.start(this.audioContext.currentTime);
+    thumpOsc.stop(this.audioContext.currentTime + 0.15);
+    
+    // Layer 3: Quick "pop" at the end for comedy
+    const popOsc = this.audioContext.createOscillator();
+    const popGain = this.audioContext.createGain();
+    popOsc.connect(popGain);
+    popGain.connect(this.audioContext.destination);
+    
+    popOsc.frequency.setValueAtTime(400, this.audioContext.currentTime + 0.05);
+    popOsc.frequency.exponentialRampToValueAtTime(200, this.audioContext.currentTime + 0.1);
+    popOsc.type = 'triangle';
+    
+    popGain.gain.setValueAtTime(0.2, this.audioContext.currentTime + 0.05);
+    popGain.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + 0.12);
+    
+    popOsc.start(this.audioContext.currentTime + 0.05);
+    popOsc.stop(this.audioContext.currentTime + 0.12);
   }
 
   private createParticles(x: number, y: number, count: number, colors: string[]) {
