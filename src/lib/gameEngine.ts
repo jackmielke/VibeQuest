@@ -618,6 +618,18 @@ export class GameEngine {
           enemy.direction *= -1;
         }
       }
+      
+      // Bounce off screen edges (for floating enemies)
+      const screenLeft = this.cameraX;
+      const screenRight = this.cameraX + this.canvas.width;
+      
+      if (enemy.x < screenLeft) {
+        enemy.x = screenLeft;
+        enemy.direction = 1; // Move right
+      } else if (enemy.x + enemy.width > screenRight) {
+        enemy.x = screenRight - enemy.width;
+        enemy.direction = -1; // Move left
+      }
 
       // Player-enemy collision
       if (this.checkCollision(this.player, enemy) && !this.isInvulnerable) {
