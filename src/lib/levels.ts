@@ -85,9 +85,12 @@ export const WORLDS: WorldData[] = [
     ],
     enemies: [
       { x: 450, y: 380, width: 40, height: 40, velocityX: 2, direction: 1 },
+      { x: 700, y: 280, width: 40, height: 40, velocityX: 2.5, direction: 1 }, // Floating enemy
       { x: 850, y: 240, width: 40, height: 40, velocityX: 2, direction: -1 },
+      { x: 1150, y: 180, width: 40, height: 40, velocityX: 2.5, direction: -1 }, // Floating enemy
       { x: 1350, y: 260, width: 40, height: 40, velocityX: 2, direction: 1 },
       { x: 1600, y: 340, width: 40, height: 40, velocityX: 2, direction: -1 },
+      { x: 1950, y: 280, width: 40, height: 40, velocityX: 2.5, direction: 1 }, // Floating enemy
       { x: 2150, y: 210, width: 40, height: 40, velocityX: 2, direction: 1 },
     ],
     goal: { x: 2750, y: 340, width: 80, height: 80 },
@@ -124,8 +127,11 @@ export const WORLDS: WorldData[] = [
     ],
     enemies: [
       { x: 550, y: 410, width: 40, height: 40, velocityX: 2, direction: 1 },
+      { x: 900, y: 350, width: 40, height: 40, velocityX: 2.5, direction: 1 }, // Floating enemy
       { x: 1150, y: 310, width: 40, height: 40, velocityX: 2, direction: -1 },
+      { x: 1300, y: 250, width: 40, height: 40, velocityX: 2.5, direction: -1 }, // Floating enemy
       { x: 1500, y: 260, width: 40, height: 40, velocityX: 2, direction: 1 },
+      { x: 1850, y: 300, width: 40, height: 40, velocityX: 2.5, direction: 1 }, // Floating enemy
       { x: 2050, y: 310, width: 40, height: 40, velocityX: 2, direction: -1 },
       { x: 2350, y: 360, width: 40, height: 40, velocityX: 2, direction: 1 },
     ],
