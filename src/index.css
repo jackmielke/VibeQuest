@@ -71,6 +71,12 @@ All colors MUST be HSL.
 
   body {
     @apply bg-background text-foreground font-instrument;
+    user-select: none;
+    -webkit-user-select: none;
+    -moz-user-select: none;
+    -ms-user-select: none;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
   }
 
   h1, h2, h3, h4, h5, h6 {
