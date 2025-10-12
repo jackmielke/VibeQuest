@@ -37,6 +37,11 @@ interface Coin extends GameObject {
   floatOffset: number;
 }
 
+interface Shield extends GameObject {
+  collected: boolean;
+  floatOffset: number;
+}
+
 interface Particle {
   x: number;
   y: number;
@@ -64,6 +69,7 @@ export class GameEngine {
   private player: Player;
   private platforms: GameObject[] = [];
   private coins: Coin[] = [];
+  private shields: Shield[] = [];
   private enemies: Enemy[] = [];
   private goal: GameObject | null = null;
   private score = 0;
@@ -71,6 +77,8 @@ export class GameEngine {
   private lives = 3;
   private isInvulnerable = false;
   private invulnerabilityTimer = 0;
+  private shieldActive = false;
+  private shieldTimer = 0;
   private lastTime = 0;
   private particles: Particle[] = [];
   private currentWorld = 0;
@@ -417,6 +425,35 @@ export class GameEngine {
     sizzleOsc.stop(this.audioContext.currentTime + 0.3);
   }
 
+  private playShieldSound() {
+    if (!this.audioContext) return;
+    
+    // Magical "whoosh" power-up sound
+    const shield1 = this.audioContext.createOscillator();
+    const shield2 = this.audioContext.createOscillator();
+    const shieldGain = this.audioContext.createGain();
+    
+    shield1.connect(shieldGain);
+    shield2.connect(shieldGain);
+    shieldGain.connect(this.audioContext.destination);
+    
+    shield1.frequency.setValueAtTime(400, this.audioContext.currentTime);
+    shield1.frequency.exponentialRampToValueAtTime(800, this.audioContext.currentTime + 0.2);
+    shield2.frequency.setValueAtTime(600, this.audioContext.currentTime);
+    shield2.frequency.exponentialRampToValueAtTime(1200, this.audioContext.currentTime + 0.2);
+    
+    shield1.type = 'sine';
+    shield2.type = 'sine';
+    
+    shieldGain.gain.setValueAtTime(0.25, this.audioContext.currentTime);
+    shieldGain.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + 0.25);
+    
+    shield1.start(this.audioContext.currentTime);
+    shield2.start(this.audioContext.currentTime);
+    shield1.stop(this.audioContext.currentTime + 0.25);
+    shield2.stop(this.audioContext.currentTime + 0.25);
+  }
+
   private createParticles(x: number, y: number, count: number, colors: string[]) {
     for (let i = 0; i < count; i++) {
       const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
@@ -480,6 +517,7 @@ export class GameEngine {
     // Clear existing world data
     this.platforms = [];
     this.coins = [];
+    this.shields = [];
     this.enemies = [];
     this.particles = [];
 
@@ -498,6 +536,11 @@ export class GameEngine {
     // Load coins
     world.coins.forEach(c => {
       this.coins.push({ ...c, type: 'coin', collected: false, floatOffset: 0 });
+    });
+
+    // Load shields
+    world.shields.forEach(s => {
+      this.shields.push({ ...s, type: 'shield', collected: false, floatOffset: 0 });
     });
 
     // Load enemies
@@ -588,7 +631,7 @@ export class GameEngine {
     // Lava collision - instant death!
     const lavaHeight = 80;
     const lavaY = this.canvas.height - lavaHeight;
-    if (this.player.y + this.player.height > lavaY && !this.isInvulnerable) {
+    if (this.player.y + this.player.height > lavaY && !this.isInvulnerable && !this.shieldActive) {
       // Create dramatic fire particles
       this.createParticles(
         this.player.x + this.player.width / 2, 
@@ -609,6 +652,18 @@ export class GameEngine {
         this.playCoinSound();
         // Spawn golden sparkle particles
         this.createParticles(coin.x + coin.width / 2, coin.y + coin.height / 2, 8, ['#fbbf24', '#f59e0b', '#fde047', '#facc15']);
+      }
+    }
+
+    // Shield collection
+    for (const shield of this.shields) {
+      if (!shield.collected && this.checkCollision(this.player, shield)) {
+        shield.collected = true;
+        this.shieldActive = true;
+        this.shieldTimer = 5000; // 5 seconds of protection
+        this.playShieldSound();
+        // Spawn cyan/blue sparkle particles
+        this.createParticles(shield.x + shield.width / 2, shield.y + shield.height / 2, 15, ['#06b6d4', '#0ea5e9', '#3b82f6', '#60a5fa', '#38bdf8']);
       }
     }
 
@@ -660,7 +715,7 @@ export class GameEngine {
       }
 
       // Player-enemy collision
-      if (this.checkCollision(this.player, enemy) && !this.isInvulnerable) {
+      if (this.checkCollision(this.player, enemy) && !this.isInvulnerable && !this.shieldActive) {
         // Check if player is jumping on enemy from above
         const isStomping = this.player.velocityY > 0 && 
                           this.player.y + this.player.height - 15 < enemy.y;
@@ -707,6 +762,14 @@ export class GameEngine {
       this.invulnerabilityTimer -= deltaTime * 1000;
       if (this.invulnerabilityTimer <= 0) {
         this.isInvulnerable = false;
+      }
+    }
+
+    // Update shield timer
+    if (this.shieldActive) {
+      this.shieldTimer -= deltaTime * 1000;
+      if (this.shieldTimer <= 0) {
+        this.shieldActive = false;
       }
     }
 
@@ -820,6 +883,49 @@ export class GameEngine {
       }
     }
 
+    // Draw shields
+    for (const shield of this.shields) {
+      if (!shield.collected) {
+        const floatY = shield.y + Math.sin(time * 2 + shield.floatOffset) * 8;
+        const pulse = 1 + Math.sin(time * 4) * 0.15;
+        
+        this.ctx.save();
+        // Draw glowing shield icon
+        this.ctx.shadowColor = 'rgba(6, 182, 212, 1)';
+        this.ctx.shadowBlur = 25;
+        
+        // Shield shape (hexagon)
+        const centerX = shield.x + shield.width / 2;
+        const centerY = floatY + shield.height / 2;
+        const radius = (shield.width / 2) * pulse;
+        
+        this.ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const angle = (Math.PI / 3) * i;
+          const x = centerX + radius * Math.cos(angle);
+          const y = centerY + radius * Math.sin(angle);
+          if (i === 0) this.ctx.moveTo(x, y);
+          else this.ctx.lineTo(x, y);
+        }
+        this.ctx.closePath();
+        
+        // Gradient fill
+        const gradient = this.ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, radius);
+        gradient.addColorStop(0, 'rgba(6, 182, 212, 0.9)');
+        gradient.addColorStop(0.5, 'rgba(14, 165, 233, 0.7)');
+        gradient.addColorStop(1, 'rgba(59, 130, 246, 0.5)');
+        this.ctx.fillStyle = gradient;
+        this.ctx.fill();
+        
+        // Border
+        this.ctx.strokeStyle = '#38bdf8';
+        this.ctx.lineWidth = 3;
+        this.ctx.stroke();
+        
+        this.ctx.restore();
+      }
+    }
+
     // Draw enemies
     for (const enemy of this.enemies) {
       if (this.images['slime']) {
@@ -886,6 +992,41 @@ export class GameEngine {
     if (this.images['player']) {
       this.ctx.save();
       
+      // Shield glow effect
+      if (this.shieldActive) {
+        const shieldPulse = 1 + Math.sin(time * 6) * 0.1;
+        const shieldRadius = (this.player.width / 2 + 15) * shieldPulse;
+        
+        this.ctx.shadowColor = 'rgba(6, 182, 212, 0.8)';
+        this.ctx.shadowBlur = 30;
+        this.ctx.beginPath();
+        this.ctx.arc(
+          this.player.x + this.player.width / 2,
+          this.player.y + this.player.height / 2,
+          shieldRadius,
+          0,
+          Math.PI * 2
+        );
+        const shieldGradient = this.ctx.createRadialGradient(
+          this.player.x + this.player.width / 2,
+          this.player.y + this.player.height / 2,
+          shieldRadius * 0.7,
+          this.player.x + this.player.width / 2,
+          this.player.y + this.player.height / 2,
+          shieldRadius
+        );
+        shieldGradient.addColorStop(0, 'rgba(6, 182, 212, 0)');
+        shieldGradient.addColorStop(0.7, 'rgba(6, 182, 212, 0.3)');
+        shieldGradient.addColorStop(1, 'rgba(59, 130, 246, 0.6)');
+        this.ctx.fillStyle = shieldGradient;
+        this.ctx.fill();
+        
+        // Shield ring
+        this.ctx.strokeStyle = `rgba(56, 189, 248, ${0.6 + Math.sin(time * 6) * 0.3})`;
+        this.ctx.lineWidth = 3;
+        this.ctx.stroke();
+      }
+      
       // Flash effect during invulnerability
       if (this.isInvulnerable && Math.floor(this.invulnerabilityTimer / 10) % 2 === 0) {
         this.ctx.globalAlpha = 0.5;
@@ -935,6 +1076,8 @@ export class GameEngine {
     this.lives = 3;
     this.isInvulnerable = false;
     this.invulnerabilityTimer = 0;
+    this.shieldActive = false;
+    this.shieldTimer = 0;
     
     this.config.onScoreUpdate(0);
     this.config.onLifeLost(3);
