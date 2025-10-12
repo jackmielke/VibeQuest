@@ -397,6 +397,26 @@ export class GameEngine {
     popOsc.stop(this.audioContext.currentTime + 0.12);
   }
 
+  private playLavaSound() {
+    if (!this.audioContext) return;
+    
+    // Dramatic "sizzle" sound for lava death
+    const sizzleOsc = this.audioContext.createOscillator();
+    const sizzleGain = this.audioContext.createGain();
+    sizzleOsc.connect(sizzleGain);
+    sizzleGain.connect(this.audioContext.destination);
+    
+    sizzleOsc.frequency.setValueAtTime(400, this.audioContext.currentTime);
+    sizzleOsc.frequency.exponentialRampToValueAtTime(100, this.audioContext.currentTime + 0.3);
+    sizzleOsc.type = 'sawtooth';
+    
+    sizzleGain.gain.setValueAtTime(0.3, this.audioContext.currentTime);
+    sizzleGain.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + 0.3);
+    
+    sizzleOsc.start(this.audioContext.currentTime);
+    sizzleOsc.stop(this.audioContext.currentTime + 0.3);
+  }
+
   private createParticles(x: number, y: number, count: number, colors: string[]) {
     for (let i = 0; i < count; i++) {
       const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
@@ -565,11 +585,19 @@ export class GameEngine {
       }
     }
 
-    // Ground collision
-    if (this.player.y + this.player.height > this.canvas.height) {
-      this.player.y = this.canvas.height - this.player.height;
-      this.player.velocityY = 0;
-      this.player.isJumping = false;
+    // Lava collision - instant death!
+    const lavaHeight = 80;
+    const lavaY = this.canvas.height - lavaHeight;
+    if (this.player.y + this.player.height > lavaY && !this.isInvulnerable) {
+      // Create dramatic fire particles
+      this.createParticles(
+        this.player.x + this.player.width / 2, 
+        lavaY, 
+        20, 
+        ['#ef4444', '#f97316', '#fb923c', '#fbbf24', '#f59e0b']
+      );
+      this.playLavaSound();
+      this.loseLife();
     }
 
     // Coin collection
@@ -731,6 +759,33 @@ export class GameEngine {
       this.ctx.drawImage(this.images['background'], bgX, 0, this.canvas.width * 2, this.canvas.height);
     }
 
+    // Draw animated lava at the bottom
+    const lavaHeight = 80;
+    const lavaY = this.canvas.height - lavaHeight;
+    const time = Date.now() / 1000;
+    
+    // Lava gradient
+    const lavaGradient = this.ctx.createLinearGradient(0, lavaY, 0, this.canvas.height);
+    lavaGradient.addColorStop(0, '#ef4444');
+    lavaGradient.addColorStop(0.5, '#dc2626');
+    lavaGradient.addColorStop(1, '#991b1b');
+    this.ctx.fillStyle = lavaGradient;
+    this.ctx.fillRect(0, lavaY, this.canvas.width, lavaHeight);
+    
+    // Lava bubbles/waves effect
+    this.ctx.save();
+    for (let i = 0; i < 8; i++) {
+      const bubbleX = (i / 8) * this.canvas.width + (Math.sin(time * 2 + i) * 30);
+      const bubbleY = lavaY + 20 + Math.sin(time * 3 + i * 0.5) * 15;
+      const bubbleSize = 15 + Math.sin(time * 2.5 + i) * 8;
+      
+      this.ctx.fillStyle = `rgba(251, 146, 60, ${0.4 + Math.sin(time * 2 + i) * 0.2})`;
+      this.ctx.beginPath();
+      this.ctx.arc(bubbleX, bubbleY, bubbleSize, 0, Math.PI * 2);
+      this.ctx.fill();
+    }
+    this.ctx.restore();
+
     // Save context for camera
     this.ctx.save();
     this.ctx.translate(-this.cameraX, 0);
@@ -752,7 +807,6 @@ export class GameEngine {
     }
 
     // Draw coins
-    const time = Date.now() / 1000;
     for (const coin of this.coins) {
       if (!coin.collected) {
         const floatY = coin.y + Math.sin(time * 2 + coin.floatOffset) * 5;
