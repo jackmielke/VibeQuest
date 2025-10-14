@@ -28,6 +28,7 @@ export const Game = () => {
   const [showNameInput, setShowNameInput] = useState(false);
   const [hasSubmitted, setHasSubmitted] = useState(false);
   const [leaderboard, setLeaderboard] = useState<Array<{name: string, time: number, score: number, date: string}>>([]);
+  const [enemiesStomped, setEnemiesStomped] = useState(0);
 
   useEffect(() => {
     const checkMobile = () => {
@@ -88,6 +89,7 @@ export const Game = () => {
         setIsGameRunning(false);
         setIsGameWon(true);
       },
+      onEnemiesStompedUpdate: setEnemiesStomped,
     });
 
     // Load all sprites
@@ -139,6 +141,7 @@ export const Game = () => {
     startTimeRef.current = Date.now();
     setShowNameInput(false);
     setPlayerName('');
+    setEnemiesStomped(0);
     if (gameEngineRef.current) {
       gameEngineRef.current.restart();
     }
@@ -166,6 +169,7 @@ export const Game = () => {
     setPlayerName('');
     setHasSubmitted(false);
     setSelectedLevel(null);
+    setEnemiesStomped(0);
   };
 
   const formatTime = (seconds: number) => {
@@ -305,6 +309,17 @@ export const Game = () => {
           <div>
             <p className="text-sm text-muted-foreground">Vibe Coins</p>
             <p className="text-2xl font-bold text-accent">{score}</p>
+          </div>
+        </div>
+      </div>
+
+      {/* Enemies Stomped Display */}
+      <div className="absolute top-4 left-96 z-10 bg-card/80 backdrop-blur-sm rounded-2xl px-6 py-3" style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.15)' }}>
+        <div className="flex items-center gap-3">
+          <span className="text-3xl">👮</span>
+          <div>
+            <p className="text-sm text-muted-foreground">Troops Stomped</p>
+            <p className="text-2xl font-bold text-destructive">{enemiesStomped}</p>
           </div>
         </div>
       </div>

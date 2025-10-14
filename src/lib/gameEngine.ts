@@ -7,6 +7,7 @@ interface GameConfig {
   onGameOver: () => void;
   onLevelComplete: (currentLevel: number, totalLevels: number) => void;
   onAllLevelsComplete: () => void;
+  onEnemiesStompedUpdate: (enemiesStomped: number) => void;
 }
 
 interface GameObject {
@@ -84,6 +85,7 @@ export class GameEngine {
   private currentWorld = 0;
   private startingWorld = 0;
   private currentWorldData: WorldData | null = null;
+  private enemiesStomped = 0;
   
   // Constants (per second, not per frame)
   private readonly GRAVITY = 1000;
@@ -736,6 +738,8 @@ export class GameEngine {
           
           this.score += 2; // Bonus points for stomping
           this.config.onScoreUpdate(this.score);
+          this.enemiesStomped++;
+          this.config.onEnemiesStompedUpdate(this.enemiesStomped);
           this.playStompSound();
           // Small bounce for player
           this.player.velocityY = -300;
@@ -1078,9 +1082,11 @@ export class GameEngine {
     this.invulnerabilityTimer = 0;
     this.shieldActive = false;
     this.shieldTimer = 0;
+    this.enemiesStomped = 0;
     
     this.config.onScoreUpdate(0);
     this.config.onLifeLost(3);
+    this.config.onEnemiesStompedUpdate(0);
     
     this.loadWorld(this.startingWorld);
     this.start();
