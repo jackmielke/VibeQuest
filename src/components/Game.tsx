@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { GameEngine } from '@/lib/gameEngine';
 import { Character } from '@/hooks/useCharacters';
+import { GameMode } from '@/components/GameModeSelection';
 import coinSprite from '@/assets/vibe-coin.png';
 import slimeSprite from '@/assets/slime-enemy.png';
+import zombieSprite from '@/assets/zombie-enemy.png';
 import portalSprite from '@/assets/goal-portal.png';
 import skyBackground from '@/assets/sky-background.png';
 import landingBackground from '@/assets/landing-background.png';
@@ -10,10 +12,11 @@ import robotMascot from '@/assets/robot-mascot.png';
 
 interface GameProps {
   selectedCharacter: Character;
+  gameMode: GameMode;
   onChangeCharacter?: () => void;
 }
 
-export const Game = ({ selectedCharacter, onChangeCharacter }: GameProps) => {
+export const Game = ({ selectedCharacter, gameMode, onChangeCharacter }: GameProps) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const gameEngineRef = useRef<GameEngine | null>(null);
   const [score, setScore] = useState(0);
@@ -98,10 +101,11 @@ export const Game = ({ selectedCharacter, onChangeCharacter }: GameProps) => {
     });
 
     // Load all sprites
+    const enemySprite = gameMode === 'zombie' ? zombieSprite : slimeSprite;
     Promise.all([
       game.loadImage(selectedCharacter.image_url, 'player'),
       game.loadImage(coinSprite, 'coin'),
-      game.loadImage(slimeSprite, 'slime'),
+      game.loadImage(enemySprite, 'slime'),
       game.loadImage(portalSprite, 'portal'),
       game.loadImage(skyBackground, 'background'),
     ]).then(() => {
@@ -329,9 +333,9 @@ export const Game = ({ selectedCharacter, onChangeCharacter }: GameProps) => {
       {/* Enemies Stomped Display */}
       <div className="absolute top-4 left-96 z-10 bg-card/80 backdrop-blur-sm rounded-2xl px-6 py-3" style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.15)' }}>
         <div className="flex items-center gap-3">
-          <span className="text-3xl">👮</span>
+          <span className="text-3xl">{gameMode === 'zombie' ? '🧟' : '👮'}</span>
           <div>
-            <p className="text-sm text-muted-foreground">Troops Stomped</p>
+            <p className="text-sm text-muted-foreground">{gameMode === 'zombie' ? 'Zombies' : 'Troops'} Stomped</p>
             <p className="text-2xl font-bold text-destructive">{enemiesStomped}</p>
           </div>
         </div>
