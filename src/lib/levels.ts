@@ -44,7 +44,9 @@ export const WORLDS: WorldData[] = [
       { x: 2170, y: 270, width: 30, height: 30, floatOffset: 0.8 },
     ],
     shields: [
+      { x: 650, y: 380, width: 35, height: 35, floatOffset: 1.5 },
       { x: 1300, y: 350, width: 35, height: 35, floatOffset: 3 },
+      { x: 2000, y: 310, width: 35, height: 35, floatOffset: 4.5 },
     ],
     enemies: [
       { x: 750, y: 340, width: 40, height: 40, velocityX: 2, direction: 1 },
@@ -89,7 +91,9 @@ export const WORLDS: WorldData[] = [
       { x: 2420, y: 300, width: 30, height: 30, floatOffset: 0.3 },
     ],
     shields: [
+      { x: 650, y: 310, width: 35, height: 35, floatOffset: 1.5 },
       { x: 1000, y: 180, width: 35, height: 35, floatOffset: 2.5 },
+      { x: 1500, y: 340, width: 35, height: 35, floatOffset: 3.5 },
       { x: 2200, y: 300, width: 35, height: 35, floatOffset: 4 },
     ],
     enemies: [
@@ -136,7 +140,9 @@ export const WORLDS: WorldData[] = [
       { x: 2450, y: 360, width: 30, height: 30, floatOffset: 0.8 },
     ],
     shields: [
+      { x: 750, y: 360, width: 35, height: 35, floatOffset: 2 },
       { x: 1450, y: 250, width: 35, height: 35, floatOffset: 3.5 },
+      { x: 1900, y: 260, width: 35, height: 35, floatOffset: 4.5 },
       { x: 2250, y: 350, width: 35, height: 35, floatOffset: 5 },
     ],
     enemies: [
@@ -191,7 +197,9 @@ export const WORLDS: WorldData[] = [
       { x: 3400, y: 270, width: 30, height: 30, floatOffset: 0.6 },
     ],
     shields: [
+      { x: 700, y: 420, width: 35, height: 35, floatOffset: 2.5 },
       { x: 1350, y: 250, width: 35, height: 35, floatOffset: 4.5 },
+      { x: 2000, y: 280, width: 35, height: 35, floatOffset: 5.5 },
       { x: 2550, y: 330, width: 35, height: 35, floatOffset: 6 },
       { x: 3250, y: 320, width: 35, height: 35, floatOffset: 7 },
     ],
