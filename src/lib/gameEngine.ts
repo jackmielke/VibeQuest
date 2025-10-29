@@ -88,9 +88,9 @@ export class GameEngine {
   private enemiesStomped = 0;
   
   // Constants (per second, not per frame)
-  private readonly GRAVITY = 1200; // Increased from 1000
-  private readonly JUMP_FORCE = -450; // Decreased from -500
-  private readonly MOVE_SPEED = 280; // Decreased from 300
+  private readonly GRAVITY = 1000; // Reduced for easier jumping
+  private readonly JUMP_FORCE = -550; // Increased for higher jumps
+  private readonly MOVE_SPEED = 320; // Increased for faster movement
   private readonly FRICTION = 0.85;
 
   constructor(canvas: HTMLCanvasElement, config: GameConfig) {
