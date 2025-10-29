@@ -306,25 +306,26 @@ export class GameEngine {
   private playDeathSound() {
     if (!this.audioContext) return;
     
-    // Funny "bonk" sound - quick descending pitch
+    // Funny "bonk" sound - soft and comedic
     const oscillator = this.audioContext.createOscillator();
     const gainNode = this.audioContext.createGain();
     
     oscillator.connect(gainNode);
     gainNode.connect(this.audioContext.destination);
     
-    // Quick downward sweep for comedic effect
-    oscillator.frequency.setValueAtTime(300, this.audioContext.currentTime);
-    oscillator.frequency.exponentialRampToValueAtTime(80, this.audioContext.currentTime + 0.15);
+    // Gentle downward sweep with wobble for comedy
+    oscillator.frequency.setValueAtTime(200, this.audioContext.currentTime);
+    oscillator.frequency.exponentialRampToValueAtTime(60, this.audioContext.currentTime + 0.2);
     
-    oscillator.type = 'sine'; // Softer, less harsh
+    oscillator.type = 'sine'; // Soft, friendly sound
     
-    // Quick fade out for "bonk" effect
-    gainNode.gain.setValueAtTime(0.2, this.audioContext.currentTime);
-    gainNode.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + 0.15);
+    // Very gentle volume - fade in slightly then fade out for smooth "boop" effect
+    gainNode.gain.setValueAtTime(0, this.audioContext.currentTime);
+    gainNode.gain.linearRampToValueAtTime(0.08, this.audioContext.currentTime + 0.02); // Much quieter!
+    gainNode.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + 0.2);
     
     oscillator.start(this.audioContext.currentTime);
-    oscillator.stop(this.audioContext.currentTime + 0.15);
+    oscillator.stop(this.audioContext.currentTime + 0.2);
   }
 
   private playLevelClearSound() {
@@ -410,21 +411,23 @@ export class GameEngine {
   private playLavaSound() {
     if (!this.audioContext) return;
     
-    // Dramatic "sizzle" sound for lava death
+    // Gentle "sizzle" sound for lava death - comedic not scary
     const sizzleOsc = this.audioContext.createOscillator();
     const sizzleGain = this.audioContext.createGain();
     sizzleOsc.connect(sizzleGain);
     sizzleGain.connect(this.audioContext.destination);
     
-    sizzleOsc.frequency.setValueAtTime(400, this.audioContext.currentTime);
-    sizzleOsc.frequency.exponentialRampToValueAtTime(100, this.audioContext.currentTime + 0.3);
-    sizzleOsc.type = 'sawtooth';
+    sizzleOsc.frequency.setValueAtTime(300, this.audioContext.currentTime);
+    sizzleOsc.frequency.exponentialRampToValueAtTime(80, this.audioContext.currentTime + 0.25);
+    sizzleOsc.type = 'triangle'; // Much softer than sawtooth
     
-    sizzleGain.gain.setValueAtTime(0.3, this.audioContext.currentTime);
-    sizzleGain.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + 0.3);
+    // Gentle fade in and out - no abrupt start
+    sizzleGain.gain.setValueAtTime(0, this.audioContext.currentTime);
+    sizzleGain.gain.linearRampToValueAtTime(0.1, this.audioContext.currentTime + 0.03); // Much quieter
+    sizzleGain.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + 0.25);
     
     sizzleOsc.start(this.audioContext.currentTime);
-    sizzleOsc.stop(this.audioContext.currentTime + 0.3);
+    sizzleOsc.stop(this.audioContext.currentTime + 0.25);
   }
 
   private playShieldSound() {
