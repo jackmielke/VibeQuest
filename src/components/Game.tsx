@@ -3,8 +3,7 @@ import { GameEngine } from '@/lib/gameEngine';
 import { Character } from '@/hooks/useCharacters';
 import { GameMode } from '@/components/GameModeSelection';
 import coinSprite from '@/assets/vibe-coin.png';
-import slimeSprite from '@/assets/slime-enemy.png';
-import zombieSprite from '@/assets/zombie-enemy.png';
+import fnafEnemySprite from '@/assets/fnaf-enemy.png';
 import portalSprite from '@/assets/goal-portal.png';
 import skyBackground from '@/assets/sky-background.png';
 import landingBackground from '@/assets/landing-background.png';
@@ -101,11 +100,10 @@ export const Game = ({ selectedCharacter, gameMode, onChangeCharacter }: GamePro
     });
 
     // Load all sprites
-    const enemySprite = gameMode === 'zombie' ? zombieSprite : slimeSprite;
     Promise.all([
       game.loadImage(selectedCharacter.image_url, 'player'),
       game.loadImage(coinSprite, 'coin'),
-      game.loadImage(enemySprite, 'slime'),
+      game.loadImage(fnafEnemySprite, 'slime'),
       game.loadImage(portalSprite, 'portal'),
       game.loadImage(skyBackground, 'background'),
     ]).then(() => {
