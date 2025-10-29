@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useCharacters, Character } from '@/hooks/useCharacters';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { AddCharacterDialog } from '@/components/AddCharacterDialog';
 import landingBackground from '@/assets/landing-background.png';
 
 interface CharacterSelectionProps {
@@ -9,7 +10,7 @@ interface CharacterSelectionProps {
 }
 
 export const CharacterSelection = ({ onSelectCharacter }: CharacterSelectionProps) => {
-  const { data: characters, isLoading } = useCharacters();
+  const { data: characters, isLoading, refetch } = useCharacters();
   const [selectedCharacter, setSelectedCharacter] = useState<Character | null>(null);
 
   const handleCharacterClick = (character: Character) => {
@@ -38,9 +39,12 @@ export const CharacterSelection = ({ onSelectCharacter }: CharacterSelectionProp
       <div className="absolute inset-0 bg-background/80 backdrop-blur-sm" />
       
       <Card className="relative z-10 p-8 max-w-4xl w-full mx-4 bg-card/95 backdrop-blur-md">
-        <h1 className="text-4xl font-bold text-center mb-2 bg-gradient-to-r from-primary to-primary/60 bg-clip-text text-transparent">
-          Choose Your Character
-        </h1>
+        <div className="flex items-center justify-between mb-2">
+          <h1 className="text-4xl font-bold bg-gradient-to-r from-primary to-primary/60 bg-clip-text text-transparent">
+            Choose Your Character
+          </h1>
+          <AddCharacterDialog onCharacterAdded={() => refetch()} />
+        </div>
         <p className="text-center text-muted-foreground mb-8">
           Select your hero for the adventure
         </p>
