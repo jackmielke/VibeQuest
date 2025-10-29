@@ -992,7 +992,7 @@ export class GameEngine {
       }
     }
 
-    // Draw enemies
+    // Draw enemies with enhanced effects
     for (const enemy of this.enemies) {
       if (this.images['slime']) {
         this.ctx.save();
@@ -1008,8 +1008,59 @@ export class GameEngine {
           const centerY = enemy.y + enemy.height;
           
           this.ctx.translate(centerX, centerY);
-          this.ctx.scale(1 + (1 - squashScale) * 0.5, squashScale); // Wider when squashed
+          this.ctx.scale(1 + (1 - squashScale) * 0.5, squashScale);
           this.ctx.translate(-centerX, -centerY);
+        } else {
+          // Alive enemy effects
+          const bounce = Math.sin(time * 4 + enemy.x * 0.01) * 0.08;
+          const glowPulse = 0.6 + Math.sin(time * 3 + enemy.x * 0.02) * 0.4;
+          
+          // Menacing glow aura
+          const centerX = enemy.x + enemy.width / 2;
+          const centerY = enemy.y + enemy.height / 2;
+          
+          // Multiple glow layers for danger effect
+          for (let i = 2; i > 0; i--) {
+            const glowSize = enemy.width * 0.7 * (1 + i * 0.2) * glowPulse;
+            const glowAlpha = 0.2 / i;
+            
+            const glowGradient = this.ctx.createRadialGradient(
+              centerX, centerY, 0,
+              centerX, centerY, glowSize
+            );
+            glowGradient.addColorStop(0, `rgba(168, 85, 247, ${glowAlpha})`);
+            glowGradient.addColorStop(0.5, `rgba(192, 132, 252, ${glowAlpha * 0.5})`);
+            glowGradient.addColorStop(1, 'rgba(168, 85, 247, 0)');
+            
+            this.ctx.fillStyle = glowGradient;
+            this.ctx.beginPath();
+            this.ctx.arc(centerX, centerY, glowSize, 0, Math.PI * 2);
+            this.ctx.fill();
+          }
+          
+          // Shadow beneath enemy
+          this.ctx.save();
+          this.ctx.globalAlpha = 0.3;
+          this.ctx.fillStyle = '#000000';
+          this.ctx.beginPath();
+          this.ctx.ellipse(
+            centerX,
+            enemy.y + enemy.height + 5,
+            enemy.width * 0.4,
+            enemy.height * 0.15,
+            0, 0, Math.PI * 2
+          );
+          this.ctx.fill();
+          this.ctx.restore();
+          
+          // Apply bounce animation
+          this.ctx.translate(centerX, centerY);
+          this.ctx.scale(1, 1 + bounce);
+          this.ctx.translate(-centerX, -centerY);
+          
+          // Enemy glow
+          this.ctx.shadowColor = 'rgba(168, 85, 247, 0.8)';
+          this.ctx.shadowBlur = 20;
         }
         
         if (enemy.direction < 0) {
