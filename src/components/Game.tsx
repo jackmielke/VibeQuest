@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { GameEngine } from '@/lib/gameEngine';
-import robotSprite from '@/assets/robot-player.png';
+import { Character } from '@/hooks/useCharacters';
 import coinSprite from '@/assets/vibe-coin.png';
 import slimeSprite from '@/assets/slime-enemy.png';
 import portalSprite from '@/assets/goal-portal.png';
@@ -8,7 +8,11 @@ import skyBackground from '@/assets/sky-background.png';
 import landingBackground from '@/assets/landing-background.png';
 import robotMascot from '@/assets/robot-mascot.png';
 
-export const Game = () => {
+interface GameProps {
+  selectedCharacter: Character;
+}
+
+export const Game = ({ selectedCharacter }: GameProps) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const gameEngineRef = useRef<GameEngine | null>(null);
   const [score, setScore] = useState(0);
@@ -94,7 +98,7 @@ export const Game = () => {
 
     // Load all sprites
     Promise.all([
-      game.loadImage(robotSprite, 'player'),
+      game.loadImage(selectedCharacter.image_url, 'player'),
       game.loadImage(coinSprite, 'coin'),
       game.loadImage(slimeSprite, 'slime'),
       game.loadImage(portalSprite, 'portal'),
