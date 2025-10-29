@@ -876,15 +876,74 @@ export class GameEngine {
       this.ctx.shadowBlur = 0;
     }
 
-    // Draw coins
+    // Draw coins with enhanced effects
     for (const coin of this.coins) {
       if (!coin.collected) {
-        const floatY = coin.y + Math.sin(time * 2 + coin.floatOffset) * 5;
+        const floatY = coin.y + Math.sin(time * 2 + coin.floatOffset) * 8;
+        const rotation = time * 2 + coin.floatOffset;
+        const scale = 1 + Math.sin(time * 3 + coin.floatOffset) * 0.1;
+        const pulse = 1 + Math.sin(time * 5 + coin.floatOffset) * 0.3;
+        
         if (this.images['coin']) {
           this.ctx.save();
-          this.ctx.shadowColor = 'rgba(250, 204, 21, 0.8)';
-          this.ctx.shadowBlur = 20;
-          this.ctx.drawImage(this.images['coin'], coin.x - 5, floatY - 5, coin.width + 10, coin.height + 10);
+          
+          // Outer glow rings
+          const centerX = coin.x + coin.width / 2;
+          const centerY = floatY + coin.height / 2;
+          
+          // Create multiple glow layers
+          for (let i = 3; i > 0; i--) {
+            const glowSize = (coin.width * 0.8) * pulse * (1 + i * 0.3);
+            const glowAlpha = 0.15 / i;
+            
+            const glowGradient = this.ctx.createRadialGradient(
+              centerX, centerY, 0,
+              centerX, centerY, glowSize
+            );
+            glowGradient.addColorStop(0, `rgba(250, 204, 21, ${glowAlpha})`);
+            glowGradient.addColorStop(0.5, `rgba(245, 158, 11, ${glowAlpha * 0.5})`);
+            glowGradient.addColorStop(1, 'rgba(250, 204, 21, 0)');
+            
+            this.ctx.fillStyle = glowGradient;
+            this.ctx.beginPath();
+            this.ctx.arc(centerX, centerY, glowSize, 0, Math.PI * 2);
+            this.ctx.fill();
+          }
+          
+          // Sparkle particles around coin
+          for (let i = 0; i < 6; i++) {
+            const angle = (time * 2 + coin.floatOffset + i * Math.PI / 3);
+            const sparkleDistance = 25 + Math.sin(time * 3) * 5;
+            const sparkleX = centerX + Math.cos(angle) * sparkleDistance;
+            const sparkleY = centerY + Math.sin(angle) * sparkleDistance;
+            const sparkleSize = 2 + Math.sin(time * 4 + i) * 1.5;
+            const sparkleAlpha = 0.6 + Math.sin(time * 5 + i) * 0.4;
+            
+            this.ctx.fillStyle = `rgba(253, 224, 71, ${sparkleAlpha})`;
+            this.ctx.shadowColor = 'rgba(250, 204, 21, 1)';
+            this.ctx.shadowBlur = 8;
+            this.ctx.beginPath();
+            this.ctx.arc(sparkleX, sparkleY, sparkleSize, 0, Math.PI * 2);
+            this.ctx.fill();
+          }
+          
+          // Main coin shadow
+          this.ctx.shadowColor = 'rgba(250, 204, 21, 0.9)';
+          this.ctx.shadowBlur = 30;
+          
+          // Draw coin with rotation and scale
+          this.ctx.translate(centerX, centerY);
+          this.ctx.rotate(rotation * 0.5);
+          this.ctx.scale(scale, scale);
+          
+          this.ctx.drawImage(
+            this.images['coin'],
+            -coin.width / 2 - 5,
+            -coin.height / 2 - 5,
+            coin.width + 10,
+            coin.height + 10
+          );
+          
           this.ctx.restore();
         }
       }
