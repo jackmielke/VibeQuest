@@ -10,9 +10,10 @@ import robotMascot from '@/assets/robot-mascot.png';
 
 interface GameProps {
   selectedCharacter: Character;
+  onChangeCharacter?: () => void;
 }
 
-export const Game = ({ selectedCharacter }: GameProps) => {
+export const Game = ({ selectedCharacter, onChangeCharacter }: GameProps) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const gameEngineRef = useRef<GameEngine | null>(null);
   const [score, setScore] = useState(0);
@@ -258,6 +259,14 @@ export const Game = ({ selectedCharacter }: GameProps) => {
                   </button>
                 </div>
               </div>
+              
+              {onChangeCharacter && (
+                <button 
+                  onClick={onChangeCharacter}
+                  className="game-button text-base md:text-lg px-6 py-3 hover:scale-105 transition-transform shadow-lg bg-white/20 hover:bg-white/30 border border-white/40">
+                  🎮 Change Character
+                </button>
+              )}
               
               <div className="text-white/80 text-sm md:text-base bg-white/10 backdrop-blur-md rounded-xl px-6 md:px-8 py-3 md:py-4 border border-white/20">
                 <p className="font-semibold mb-1 text-white">Controls</p>

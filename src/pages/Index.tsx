@@ -10,7 +10,7 @@ const Index = () => {
     return <CharacterSelection onSelectCharacter={setSelectedCharacter} />;
   }
 
-  return <Game selectedCharacter={selectedCharacter} />;
+  return <Game selectedCharacter={selectedCharacter} onChangeCharacter={() => setSelectedCharacter(null)} />;
 };
 
 export default Index;
