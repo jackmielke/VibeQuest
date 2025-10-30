@@ -23,6 +23,8 @@ interface Player extends GameObject {
   velocityY: number;
   isJumping: boolean;
   direction: 'left' | 'right';
+  ducking: boolean;
+  normalHeight: number;
 }
 
 interface Enemy extends GameObject {
@@ -108,6 +110,8 @@ export class GameEngine {
       isJumping: false,
       direction: 'right',
       type: 'player',
+      ducking: false,
+      normalHeight: 60,
     };
 
     this.setupEventListeners();
@@ -582,6 +586,22 @@ export class GameEngine {
   }
 
   private handleInput(deltaTime: number) {
+    // Handle ducking
+    if (this.keys['ArrowDown']) {
+      if (!this.player.ducking && !this.player.isJumping) {
+        const heightDiff = this.player.height - this.player.normalHeight / 2;
+        this.player.y += heightDiff; // Move player down to maintain ground position
+        this.player.height = this.player.normalHeight / 2;
+        this.player.ducking = true;
+      }
+    } else {
+      if (this.player.ducking) {
+        this.player.height = this.player.normalHeight;
+        this.player.y -= this.player.normalHeight / 2; // Move player up to restore position
+        this.player.ducking = false;
+      }
+    }
+
     if (this.keys['ArrowLeft'] || this.touchControls.left) {
       this.player.velocityX = -this.MOVE_SPEED;
       this.player.direction = 'left';
@@ -592,8 +612,8 @@ export class GameEngine {
       this.player.velocityX *= Math.pow(this.FRICTION, deltaTime * 60);
     }
 
-    // Handle jumping
-    if (this.keys[' '] || this.keys['ArrowUp'] || this.touchControls.jump) {
+    // Handle jumping (can't jump while ducking)
+    if ((this.keys[' '] || this.keys['ArrowUp'] || this.touchControls.jump) && !this.player.ducking) {
       if (!this.player.isJumping) {
         this.player.velocityY = this.JUMP_FORCE;
         this.player.isJumping = true;
@@ -1149,11 +1169,20 @@ export class GameEngine {
         this.ctx.globalAlpha = 0.5;
       }
       
+      // Apply ducking squish effect
+      if (this.player.ducking) {
+        const centerX = this.player.x + this.player.width / 2;
+        const bottomY = this.player.y + this.player.height;
+        this.ctx.translate(centerX, bottomY);
+        this.ctx.scale(1.2, 0.5); // Wider and half height
+        this.ctx.translate(-centerX, -bottomY);
+      }
+      
       if (this.player.direction === 'left') {
         this.ctx.scale(-1, 1);
-        this.ctx.drawImage(this.images['player'], -this.player.x - this.player.width, this.player.y, this.player.width, this.player.height);
+        this.ctx.drawImage(this.images['player'], -this.player.x - this.player.width, this.player.y, this.player.width, this.player.normalHeight);
       } else {
-        this.ctx.drawImage(this.images['player'], this.player.x, this.player.y, this.player.width, this.player.height);
+        this.ctx.drawImage(this.images['player'], this.player.x, this.player.y, this.player.width, this.player.normalHeight);
       }
       this.ctx.restore();
     }
