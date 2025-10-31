@@ -73,6 +73,8 @@ export class GameEngine {
   private platforms: GameObject[] = [];
   private coins: Coin[] = [];
   private shields: Shield[] = [];
+  private secrets: Coin[] = [];
+  private decorations: Array<GameObject & { decorationType: string }> = [];
   private enemies: Enemy[] = [];
   private goal: GameObject | null = null;
   private score = 0;
@@ -463,6 +465,32 @@ export class GameEngine {
     shield2.stop(this.audioContext.currentTime + 0.25);
   }
 
+  private playSecretSound() {
+    if (!this.audioContext) return;
+    
+    // Magical treasure sound - ascending arpeggio
+    const notes = [523, 659, 784, 1047]; // C, E, G, C (octave higher)
+    const noteDuration = 0.08;
+    
+    notes.forEach((frequency, index) => {
+      const oscillator = this.audioContext!.createOscillator();
+      const gainNode = this.audioContext!.createGain();
+      
+      oscillator.connect(gainNode);
+      gainNode.connect(this.audioContext!.destination);
+      
+      oscillator.frequency.setValueAtTime(frequency, this.audioContext!.currentTime);
+      oscillator.type = 'sine';
+      
+      const startTime = this.audioContext!.currentTime + index * noteDuration;
+      gainNode.gain.setValueAtTime(0.3, startTime);
+      gainNode.gain.exponentialRampToValueAtTime(0.01, startTime + noteDuration * 2);
+      
+      oscillator.start(startTime);
+      oscillator.stop(startTime + noteDuration * 2);
+    });
+  }
+
   private createParticles(x: number, y: number, count: number, colors: string[]) {
     for (let i = 0; i < count; i++) {
       const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
@@ -527,6 +555,8 @@ export class GameEngine {
     this.platforms = [];
     this.coins = [];
     this.shields = [];
+    this.secrets = [];
+    this.decorations = [];
     this.enemies = [];
     this.particles = [];
 
@@ -551,6 +581,20 @@ export class GameEngine {
     world.shields.forEach(s => {
       this.shields.push({ ...s, type: 'shield', collected: false, floatOffset: 0 });
     });
+
+    // Load secrets
+    if (world.secrets) {
+      world.secrets.forEach(s => {
+        this.secrets.push({ ...s, type: 'secret', collected: false });
+      });
+    }
+
+    // Load decorations
+    if (world.decorations) {
+      world.decorations.forEach(d => {
+        this.decorations.push({ ...d, type: 'decoration', decorationType: d.type });
+      });
+    }
 
     // Load enemies
     world.enemies.forEach(e => {
@@ -689,6 +733,18 @@ export class GameEngine {
         this.playShieldSound();
         // Spawn cyan/blue sparkle particles
         this.createParticles(shield.x + shield.width / 2, shield.y + shield.height / 2, 15, ['#06b6d4', '#0ea5e9', '#3b82f6', '#60a5fa', '#38bdf8']);
+      }
+    }
+
+    // Secret treasure collection (worth 5 points!)
+    for (const secret of this.secrets) {
+      if (!secret.collected && this.checkCollision(this.player, secret)) {
+        secret.collected = true;
+        this.score += 5; // Worth 5x a normal coin!
+        this.config.onScoreUpdate(this.score);
+        this.playSecretSound();
+        // Spawn golden treasure particles
+        this.createParticles(secret.x + secret.width / 2, secret.y + secret.height / 2, 20, ['#fbbf24', '#f59e0b', '#fde047', '#facc15', '#fff']);
       }
     }
 
@@ -1007,6 +1063,73 @@ export class GameEngine {
         this.ctx.strokeStyle = '#38bdf8';
         this.ctx.lineWidth = 3;
         this.ctx.stroke();
+        
+        this.ctx.restore();
+      }
+    }
+
+    // Draw decorations (non-interactive)
+    for (const decoration of this.decorations) {
+      const imageName = decoration.decorationType;
+      if (this.images[imageName]) {
+        this.ctx.save();
+        this.ctx.globalAlpha = 0.8;
+        this.ctx.drawImage(
+          this.images[imageName],
+          decoration.x,
+          decoration.y,
+          decoration.width,
+          decoration.height
+        );
+        this.ctx.restore();
+      }
+    }
+
+    // Draw secret treasures
+    for (const secret of this.secrets) {
+      if (!secret.collected && this.images['treasure']) {
+        const floatY = secret.y + Math.sin(time * 2 + secret.floatOffset) * 10;
+        const rotation = time * 1.5 + secret.floatOffset;
+        const pulse = 1 + Math.sin(time * 4 + secret.floatOffset) * 0.2;
+        
+        this.ctx.save();
+        
+        // Magical glow
+        const centerX = secret.x + secret.width / 2;
+        const centerY = floatY + secret.height / 2;
+        
+        for (let i = 3; i > 0; i--) {
+          const glowSize = secret.width * pulse * (1 + i * 0.4);
+          const glowAlpha = 0.2 / i;
+          
+          const glowGradient = this.ctx.createRadialGradient(
+            centerX, centerY, 0,
+            centerX, centerY, glowSize
+          );
+          glowGradient.addColorStop(0, `rgba(255, 215, 0, ${glowAlpha})`);
+          glowGradient.addColorStop(0.5, `rgba(255, 165, 0, ${glowAlpha * 0.5})`);
+          glowGradient.addColorStop(1, 'rgba(255, 215, 0, 0)');
+          
+          this.ctx.fillStyle = glowGradient;
+          this.ctx.beginPath();
+          this.ctx.arc(centerX, centerY, glowSize, 0, Math.PI * 2);
+          this.ctx.fill();
+        }
+        
+        this.ctx.shadowColor = 'rgba(255, 215, 0, 1)';
+        this.ctx.shadowBlur = 30;
+        
+        this.ctx.translate(centerX, centerY);
+        this.ctx.rotate(rotation * 0.3);
+        this.ctx.scale(pulse, pulse);
+        
+        this.ctx.drawImage(
+          this.images['treasure'],
+          -secret.width / 2,
+          -secret.height / 2,
+          secret.width,
+          secret.height
+        );
         
         this.ctx.restore();
       }

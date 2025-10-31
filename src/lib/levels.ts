@@ -11,6 +11,8 @@ export interface WorldData {
   enemies: Array<{ x: number; y: number; width: number; height: number; velocityX: number; direction: number }>;
   goal: { x: number; y: number; width: number; height: number };
   playerStart: { x: number; y: number };
+  decorations?: Array<{ x: number; y: number; width: number; height: number; type: 'pumpkin' | 'ghost' | 'bat' }>;
+  secrets?: Array<{ x: number; y: number; width: number; height: number; floatOffset: number }>;
 }
 
 export const WORLDS: WorldData[] = [
@@ -51,6 +53,15 @@ export const WORLDS: WorldData[] = [
       { x: 1550, y: 410, width: 40, height: 40, velocityX: 2, direction: 1 },
       { x: 1850, y: 340, width: 40, height: 40, velocityX: 2, direction: -1 },
       { x: 1100, y: 370, width: 40, height: 40, velocityX: 2, direction: 1 },
+    ],
+    decorations: [
+      { x: 300, y: 450, width: 50, height: 50, type: 'pumpkin' },
+      { x: 900, y: 250, width: 45, height: 45, type: 'ghost' },
+      { x: 1700, y: 320, width: 40, height: 40, type: 'bat' },
+      { x: 2250, y: 350, width: 50, height: 50, type: 'pumpkin' },
+    ],
+    secrets: [
+      { x: 650, y: 350, width: 45, height: 45, floatOffset: 4 },
     ],
     goal: { x: 2550, y: 320, width: 80, height: 80 },
   },
@@ -102,6 +113,16 @@ export const WORLDS: WorldData[] = [
       { x: 2150, y: 210, width: 40, height: 40, velocityX: 2, direction: 1 },
       { x: 2450, y: 310, width: 40, height: 40, velocityX: 2, direction: -1 },
     ],
+    decorations: [
+      { x: 200, y: 440, width: 50, height: 50, type: 'pumpkin' },
+      { x: 1000, y: 140, width: 45, height: 45, type: 'ghost' },
+      { x: 1750, y: 260, width: 40, height: 40, type: 'bat' },
+      { x: 2300, y: 280, width: 50, height: 50, type: 'pumpkin' },
+    ],
+    secrets: [
+      { x: 1000, y: 250, width: 45, height: 45, floatOffset: 4.5 },
+      { x: 2200, y: 180, width: 45, height: 45, floatOffset: 5 },
+    ],
     goal: { x: 2750, y: 340, width: 80, height: 80 },
   },
 
@@ -147,6 +168,15 @@ export const WORLDS: WorldData[] = [
       { x: 2050, y: 310, width: 40, height: 40, velocityX: 2, direction: -1 },
       { x: 2350, y: 360, width: 40, height: 40, velocityX: 2, direction: 1 },
       { x: 650, y: 460, width: 40, height: 40, velocityX: 2.5, direction: -1 },
+    ],
+    decorations: [
+      { x: 150, y: 450, width: 50, height: 50, type: 'pumpkin' },
+      { x: 700, y: 280, width: 45, height: 45, type: 'ghost' },
+      { x: 1650, y: 310, width: 40, height: 40, type: 'bat' },
+      { x: 2500, y: 370, width: 50, height: 50, type: 'pumpkin' },
+    ],
+    secrets: [
+      { x: 1100, y: 280, width: 45, height: 45, floatOffset: 3.8 },
     ],
     goal: { x: 2850, y: 370, width: 80, height: 80 },
   },
@@ -202,6 +232,17 @@ export const WORLDS: WorldData[] = [
       { x: 3400, y: 280, width: 40, height: 40, velocityX: 2.5, direction: -1 },
       { x: 800, y: 420, width: 40, height: 40, velocityX: 2.5, direction: 1 },
       { x: 2200, y: 280, width: 40, height: 40, velocityX: 2.5, direction: -1 },
+    ],
+    decorations: [
+      { x: 150, y: 450, width: 50, height: 50, type: 'pumpkin' },
+      { x: 1200, y: 300, width: 45, height: 45, type: 'ghost' },
+      { x: 2200, y: 260, width: 40, height: 40, type: 'bat' },
+      { x: 3000, y: 330, width: 50, height: 50, type: 'pumpkin' },
+      { x: 3500, y: 270, width: 45, height: 45, type: 'ghost' },
+    ],
+    secrets: [
+      { x: 1400, y: 270, width: 45, height: 45, floatOffset: 6 },
+      { x: 2900, y: 350, width: 45, height: 45, floatOffset: 6.5 },
     ],
     goal: { x: 3850, y: 370, width: 80, height: 80 },
   },

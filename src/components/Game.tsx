@@ -7,6 +7,10 @@ import fnafEnemySprite from '@/assets/fnaf-enemy.png';
 import zombieEnemySprite from '@/assets/zombie-enemy.png';
 import skeletonEnemySprite from '@/assets/skeleton-enemy.png';
 import candySprite from '@/assets/candy-collectible.png';
+import pumpkinDecoration from '@/assets/pumpkin-decoration.png';
+import ghostDecoration from '@/assets/ghost-decoration.png';
+import batDecoration from '@/assets/bat-decoration.png';
+import secretTreasure from '@/assets/secret-treasure.png';
 import portalSprite from '@/assets/goal-portal.png';
 import skyBackground from '@/assets/sky-background.png';
 import landingBackground from '@/assets/landing-background.png';
@@ -112,6 +116,10 @@ export const Game = ({ selectedCharacter, gameMode, onChangeCharacter }: GamePro
       game.loadImage(enemySprite, 'slime'),
       game.loadImage(portalSprite, 'portal'),
       game.loadImage(skyBackground, 'background'),
+      game.loadImage(pumpkinDecoration, 'pumpkin'),
+      game.loadImage(ghostDecoration, 'ghost'),
+      game.loadImage(batDecoration, 'bat'),
+      game.loadImage(secretTreasure, 'treasure'),
     ]).then(() => {
       game.init(selectedLevel);
       game.start();
