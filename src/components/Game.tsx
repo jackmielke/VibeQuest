@@ -4,6 +4,9 @@ import { Character } from '@/hooks/useCharacters';
 import { GameMode } from '@/components/GameModeSelection';
 import coinSprite from '@/assets/vibe-coin.png';
 import fnafEnemySprite from '@/assets/fnaf-enemy.png';
+import zombieEnemySprite from '@/assets/zombie-enemy.png';
+import skeletonEnemySprite from '@/assets/skeleton-enemy.png';
+import candySprite from '@/assets/candy-collectible.png';
 import portalSprite from '@/assets/goal-portal.png';
 import skyBackground from '@/assets/sky-background.png';
 import landingBackground from '@/assets/landing-background.png';
@@ -99,11 +102,14 @@ export const Game = ({ selectedCharacter, gameMode, onChangeCharacter }: GamePro
       onEnemiesStompedUpdate: setEnemiesStomped,
     });
 
-    // Load all sprites
+    // Load all sprites based on game mode
+    const enemySprite = gameMode === 'zombie' ? zombieEnemySprite : gameMode === 'candy-run' ? skeletonEnemySprite : fnafEnemySprite;
+    const collectibleSprite = gameMode === 'candy-run' ? candySprite : coinSprite;
+    
     Promise.all([
       game.loadImage(selectedCharacter.image_url, 'player'),
-      game.loadImage(coinSprite, 'coin'),
-      game.loadImage(fnafEnemySprite, 'slime'),
+      game.loadImage(collectibleSprite, 'coin'),
+      game.loadImage(enemySprite, 'slime'),
       game.loadImage(portalSprite, 'portal'),
       game.loadImage(skyBackground, 'background'),
     ]).then(() => {
@@ -320,9 +326,9 @@ export const Game = ({ selectedCharacter, gameMode, onChangeCharacter }: GamePro
       {/* Score Display */}
       <div className="absolute top-4 left-48 z-10 bg-card/80 backdrop-blur-sm rounded-2xl px-6 py-3" style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.15)' }}>
         <div className="flex items-center gap-3">
-          <span className="text-3xl">😊</span>
+          <span className="text-3xl">{gameMode === 'candy-run' ? '🍬' : '😊'}</span>
           <div>
-            <p className="text-sm text-muted-foreground">Vibe Coins</p>
+            <p className="text-sm text-muted-foreground">{gameMode === 'candy-run' ? 'Candy' : 'Vibe Coins'}</p>
             <p className="text-2xl font-bold text-accent">{score}</p>
           </div>
         </div>
@@ -331,9 +337,9 @@ export const Game = ({ selectedCharacter, gameMode, onChangeCharacter }: GamePro
       {/* Enemies Stomped Display */}
       <div className="absolute top-4 left-96 z-10 bg-card/80 backdrop-blur-sm rounded-2xl px-6 py-3" style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.15)' }}>
         <div className="flex items-center gap-3">
-          <span className="text-3xl">{gameMode === 'zombie' ? '🧟' : '👮'}</span>
+          <span className="text-3xl">{gameMode === 'candy-run' ? '💀' : gameMode === 'zombie' ? '🧟' : '👮'}</span>
           <div>
-            <p className="text-sm text-muted-foreground">{gameMode === 'zombie' ? 'Zombies' : 'Troops'} Stomped</p>
+            <p className="text-sm text-muted-foreground">{gameMode === 'candy-run' ? 'Skeletons' : gameMode === 'zombie' ? 'Zombies' : 'Troops'} Stomped</p>
             <p className="text-2xl font-bold text-destructive">{enemiesStomped}</p>
           </div>
         </div>

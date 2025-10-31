@@ -1,6 +1,6 @@
 import landingBackground from '@/assets/landing-background.png';
 
-export type GameMode = 'classic' | 'zombie';
+export type GameMode = 'classic' | 'zombie' | 'candy-run';
 
 interface GameModeSelectionProps {
   onSelectMode: (mode: GameMode) => void;
@@ -29,7 +29,7 @@ export const GameModeSelection = ({ onSelectMode, onBack }: GameModeSelectionPro
             </p>
           </div>
           
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <button 
               onClick={() => onSelectMode('classic')}
               className="game-button text-xl px-8 py-12 hover:scale-105 transition-all shadow-lg bg-gradient-to-r from-green-500 to-blue-500 flex flex-col items-center gap-4">
@@ -47,6 +47,16 @@ export const GameModeSelection = ({ onSelectMode, onBack }: GameModeSelectionPro
               <div>
                 <p className="text-2xl font-bold">Zombie Mode</p>
                 <p className="text-sm text-white/80 mt-2">Survive the undead</p>
+              </div>
+            </button>
+
+            <button 
+              onClick={() => onSelectMode('candy-run')}
+              className="game-button text-xl px-8 py-12 hover:scale-105 transition-all shadow-lg bg-gradient-to-r from-pink-500 to-purple-500 flex flex-col items-center gap-4">
+              <span className="text-6xl">🍬</span>
+              <div>
+                <p className="text-2xl font-bold">Candy Run</p>
+                <p className="text-sm text-white/80 mt-2">Escape spooky skeletons</p>
               </div>
             </button>
           </div>
