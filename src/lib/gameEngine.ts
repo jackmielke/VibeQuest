@@ -76,6 +76,7 @@ export class GameEngine {
   private secrets: Coin[] = [];
   private decorations: Array<GameObject & { decorationType: string }> = [];
   private enemies: Enemy[] = [];
+  private boss: (GameObject & { health: number; maxHealth: number; velocityX: number; direction: number; attackCooldown: number }) | null = null;
   private goal: GameObject | null = null;
   private score = 0;
   private cameraX = 0;
@@ -601,6 +602,20 @@ export class GameEngine {
       this.enemies.push({ ...e, type: 'enemy' });
     });
 
+    // Load boss if present
+    if (world.boss) {
+      this.boss = {
+        ...world.boss,
+        type: 'boss',
+        maxHealth: world.boss.health,
+        velocityX: 2,
+        direction: 1,
+        attackCooldown: 0,
+      };
+    } else {
+      this.boss = null;
+    }
+
     // Load goal
     this.goal = { ...world.goal, type: 'goal' };
   }
@@ -824,6 +839,67 @@ export class GameEngine {
           this.player.velocityY = -300;
         } else {
           // Hit from the side - take damage
+          this.loseLife();
+        }
+      }
+    }
+
+    // Boss logic
+    if (this.boss) {
+      // Update attack cooldown
+      if (this.boss.attackCooldown > 0) {
+        this.boss.attackCooldown -= deltaTime;
+      }
+
+      // Boss movement - patrol left and right
+      this.boss.x += this.boss.velocityX * this.boss.direction * deltaTime * 60;
+
+      // Bounce off screen boundaries
+      const bossScreenLeft = 200;
+      const bossScreenRight = 1000;
+      if (this.boss.x < bossScreenLeft || this.boss.x + this.boss.width > bossScreenRight) {
+        this.boss.direction *= -1;
+      }
+
+      // Boss-player collision
+      if (this.checkCollision(this.player, this.boss) && !this.isInvulnerable && !this.shieldActive) {
+        const isStomping = this.player.velocityY > 0 && 
+                          this.player.y + this.player.height - 15 < this.boss.y;
+        
+        if (isStomping && this.boss.attackCooldown <= 0) {
+          // Hit the boss
+          this.boss.health--;
+          this.boss.attackCooldown = 0.5; // Half second invulnerability
+          
+          // Create impact particles
+          this.createParticles(
+            this.boss.x + this.boss.width / 2,
+            this.boss.y + 20,
+            15,
+            ['#ef4444', '#dc2626', '#991b1b', '#fff']
+          );
+          
+          this.score += 5;
+          this.config.onScoreUpdate(this.score);
+          this.playStompSound();
+          this.player.velocityY = -400; // Big bounce
+          
+          // Check if boss defeated
+          if (this.boss.health <= 0) {
+            // Boss defeated - huge particle explosion
+            this.createParticles(
+              this.boss.x + this.boss.width / 2,
+              this.boss.y + this.boss.height / 2,
+              50,
+              ['#fbbf24', '#f59e0b', '#ef4444', '#dc2626', '#fff']
+            );
+            this.playSecretSound();
+            this.score += 20; // Big bonus for defeating boss
+            this.config.onScoreUpdate(this.score);
+            this.boss = null; // Remove boss
+          }
+        } else if (!isStomping) {
+          // Hit from side - take damage
           this.loseLife();
         }
       }
@@ -1214,6 +1290,88 @@ export class GameEngine {
         }
         this.ctx.restore();
       }
+    }
+
+    // Draw boss
+    if (this.boss && this.images['boss']) {
+      this.ctx.save();
+      
+      const centerX = this.boss.x + this.boss.width / 2;
+      const centerY = this.boss.y + this.boss.height / 2;
+      
+      // Boss menacing aura - dark red glow
+      const glowPulse = 1 + Math.sin(time * 4) * 0.2;
+      for (let i = 3; i > 0; i--) {
+        const glowSize = this.boss.width * 0.8 * (1 + i * 0.3) * glowPulse;
+        const glowAlpha = 0.25 / i;
+        
+        const glowGradient = this.ctx.createRadialGradient(
+          centerX, centerY, 0,
+          centerX, centerY, glowSize
+        );
+        glowGradient.addColorStop(0, `rgba(239, 68, 68, ${glowAlpha})`);
+        glowGradient.addColorStop(0.5, `rgba(220, 38, 38, ${glowAlpha * 0.5})`);
+        glowGradient.addColorStop(1, 'rgba(239, 68, 68, 0)');
+        
+        this.ctx.fillStyle = glowGradient;
+        this.ctx.beginPath();
+        this.ctx.arc(centerX, centerY, glowSize, 0, Math.PI * 2);
+        this.ctx.fill();
+      }
+      
+      // Flash red when hit
+      if (this.boss.attackCooldown > 0) {
+        this.ctx.globalAlpha = 0.5 + Math.sin(time * 20) * 0.5;
+      }
+      
+      // Shadow
+      this.ctx.save();
+      this.ctx.globalAlpha = 0.4;
+      this.ctx.fillStyle = '#000000';
+      this.ctx.beginPath();
+      this.ctx.ellipse(
+        centerX,
+        this.boss.y + this.boss.height + 10,
+        this.boss.width * 0.5,
+        this.boss.height * 0.2,
+        0, 0, Math.PI * 2
+      );
+      this.ctx.fill();
+      this.ctx.restore();
+      
+      // Boss glow
+      this.ctx.shadowColor = 'rgba(239, 68, 68, 1)';
+      this.ctx.shadowBlur = 40;
+      
+      // Draw boss (flip based on direction)
+      if (this.boss.direction < 0) {
+        this.ctx.scale(-1, 1);
+        this.ctx.drawImage(this.images['boss'], -this.boss.x - this.boss.width, this.boss.y, this.boss.width, this.boss.height);
+      } else {
+        this.ctx.drawImage(this.images['boss'], this.boss.x, this.boss.y, this.boss.width, this.boss.height);
+      }
+      
+      this.ctx.restore();
+      
+      // Boss health bar
+      const barWidth = this.boss.width;
+      const barHeight = 8;
+      const barX = this.boss.x;
+      const barY = this.boss.y - 20;
+      const healthPercent = this.boss.health / this.boss.maxHealth;
+      
+      // Background
+      this.ctx.fillStyle = '#333333';
+      this.ctx.fillRect(barX, barY, barWidth, barHeight);
+      
+      // Health
+      this.ctx.fillStyle = healthPercent > 0.5 ? '#22c55e' : healthPercent > 0.25 ? '#eab308' : '#ef4444';
+      this.ctx.fillRect(barX, barY, barWidth * healthPercent, barHeight);
+      
+      // Border
+      this.ctx.strokeStyle = '#ffffff';
+      this.ctx.lineWidth = 2;
+      this.ctx.strokeRect(barX, barY, barWidth, barHeight);
     }
 
     // Draw goal

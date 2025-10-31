@@ -6,6 +6,7 @@ import coinSprite from '@/assets/vibe-coin.png';
 import fnafEnemySprite from '@/assets/fnaf-enemy.png';
 import zombieEnemySprite from '@/assets/zombie-enemy.png';
 import skeletonEnemySprite from '@/assets/skeleton-enemy.png';
+import skeletonBossSprite from '@/assets/skeleton-boss.png';
 import candySprite from '@/assets/candy-collectible.png';
 import pumpkinDecoration from '@/assets/pumpkin-decoration.png';
 import ghostDecoration from '@/assets/ghost-decoration.png';
@@ -120,6 +121,7 @@ export const Game = ({ selectedCharacter, gameMode, onChangeCharacter }: GamePro
       game.loadImage(ghostDecoration, 'ghost'),
       game.loadImage(batDecoration, 'bat'),
       game.loadImage(secretTreasure, 'treasure'),
+      ...(gameMode === 'candy-run' ? [game.loadImage(skeletonBossSprite, 'boss')] : []),
     ]).then(() => {
       game.init(selectedLevel);
       game.start();

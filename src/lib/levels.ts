@@ -13,6 +13,7 @@ export interface WorldData {
   playerStart: { x: number; y: number };
   decorations?: Array<{ x: number; y: number; width: number; height: number; type: 'pumpkin' | 'ghost' | 'bat' }>;
   secrets?: Array<{ x: number; y: number; width: number; height: number; floatOffset: number }>;
+  boss?: { x: number; y: number; width: number; height: number; health: number };
 }
 
 export const WORLDS: WorldData[] = [
@@ -245,5 +246,38 @@ export const WORLDS: WorldData[] = [
       { x: 2900, y: 350, width: 45, height: 45, floatOffset: 6.5 },
     ],
     goal: { x: 3850, y: 370, width: 80, height: 80 },
+  },
+
+  // World 5: Boss Battle - Skeleton King
+  {
+    name: "Skeleton King Battle",
+    theme: {
+      background: "linear-gradient(to bottom, #1a0000 0%, #330000 100%)",
+      platformColor: "#4a0000",
+      accentColor: "#ff0000",
+    },
+    playerStart: { x: 100, y: 100 },
+    platforms: [
+      { x: 0, y: 500, width: 1200, height: 100 },
+      { x: 200, y: 380, width: 150, height: 20 },
+      { x: 850, y: 380, width: 150, height: 20 },
+      { x: 500, y: 280, width: 200, height: 20 },
+    ],
+    coins: [
+      { x: 250, y: 330, width: 30, height: 30, floatOffset: 0 },
+      { x: 550, y: 230, width: 30, height: 30, floatOffset: 1 },
+      { x: 900, y: 330, width: 30, height: 30, floatOffset: 2 },
+    ],
+    shields: [
+      { x: 600, y: 230, width: 35, height: 35, floatOffset: 3 },
+    ],
+    enemies: [],
+    decorations: [
+      { x: 50, y: 450, width: 50, height: 50, type: 'pumpkin' },
+      { x: 1100, y: 450, width: 50, height: 50, type: 'pumpkin' },
+    ],
+    secrets: [],
+    boss: { x: 600, y: 200, width: 120, height: 160, health: 10 },
+    goal: { x: 550, y: 420, width: 80, height: 80 },
   },
 ];
