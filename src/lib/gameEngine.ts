@@ -265,6 +265,139 @@ export class GameEngine {
     this.musicOscillators = [];
   }
 
+  private startBossMusic() {
+    if (!this.audioContext || !this.musicGainNode) return;
+    
+    // Stop any existing music
+    this.stopBackgroundMusic();
+    
+    // Suspenseful boss music - slower, darker, more intense
+    const bpm = 60; // Slower, more menacing
+    const beatDuration = 60 / bpm;
+    
+    const createLoop = () => {
+      const startTime = this.audioContext!.currentTime;
+      
+      // Deep rumbling bass drone (creates tension)
+      const droneOsc = this.audioContext!.createOscillator();
+      const droneGain = this.audioContext!.createGain();
+      droneOsc.connect(droneGain);
+      droneGain.connect(this.musicGainNode!);
+      
+      droneOsc.frequency.setValueAtTime(55, startTime); // A1 - very low
+      droneOsc.type = 'sawtooth';
+      droneGain.gain.setValueAtTime(0.2, startTime);
+      droneGain.gain.setValueAtTime(0.25, startTime + beatDuration * 2);
+      droneGain.gain.setValueAtTime(0.2, startTime + beatDuration * 4);
+      
+      droneOsc.start(startTime);
+      droneOsc.stop(startTime + beatDuration * 4);
+      this.musicOscillators.push(droneOsc);
+      
+      // Heavy kick drum (powerful, threatening)
+      [0, 2].forEach(beat => {
+        const kickTime = startTime + beat * beatDuration;
+        const kickOsc = this.audioContext!.createOscillator();
+        const kickGain = this.audioContext!.createGain();
+        
+        kickOsc.connect(kickGain);
+        kickGain.connect(this.musicGainNode!);
+        
+        kickOsc.frequency.setValueAtTime(120, kickTime);
+        kickOsc.frequency.exponentialRampToValueAtTime(40, kickTime + 0.1);
+        kickOsc.type = 'sine';
+        
+        kickGain.gain.setValueAtTime(0.8, kickTime);
+        kickGain.gain.exponentialRampToValueAtTime(0.01, kickTime + 0.2);
+        
+        kickOsc.start(kickTime);
+        kickOsc.stop(kickTime + 0.2);
+        this.musicOscillators.push(kickOsc);
+      });
+      
+      // Dissonant synth stabs (creates unease)
+      [1, 3].forEach(beat => {
+        const stabTime = startTime + beat * beatDuration;
+        const stab1 = this.audioContext!.createOscillator();
+        const stab2 = this.audioContext!.createOscillator();
+        const stabGain = this.audioContext!.createGain();
+        
+        stab1.connect(stabGain);
+        stab2.connect(stabGain);
+        stabGain.connect(this.musicGainNode!);
+        
+        // Dissonant interval (tritone - "devil's interval")
+        stab1.frequency.setValueAtTime(185, stabTime); // F#3
+        stab2.frequency.setValueAtTime(262, stabTime); // C4
+        stab1.type = 'sawtooth';
+        stab2.type = 'sawtooth';
+        
+        stabGain.gain.setValueAtTime(0.3, stabTime);
+        stabGain.gain.exponentialRampToValueAtTime(0.01, stabTime + 0.15);
+        
+        stab1.start(stabTime);
+        stab2.start(stabTime);
+        stab1.stop(stabTime + 0.15);
+        stab2.stop(stabTime + 0.15);
+        this.musicOscillators.push(stab1, stab2);
+      });
+      
+      // Eerie high-pitched oscillating sound (like a siren)
+      [0.5, 1.5, 2.5, 3.5].forEach(beat => {
+        const eerieTime = startTime + beat * beatDuration;
+        const eerieOsc = this.audioContext!.createOscillator();
+        const eerieGain = this.audioContext!.createGain();
+        
+        eerieOsc.connect(eerieGain);
+        eerieGain.connect(this.musicGainNode!);
+        
+        eerieOsc.frequency.setValueAtTime(1200, eerieTime);
+        eerieOsc.frequency.exponentialRampToValueAtTime(1400, eerieTime + 0.1);
+        eerieOsc.type = 'sine';
+        
+        eerieGain.gain.setValueAtTime(0.1, eerieTime);
+        eerieGain.gain.exponentialRampToValueAtTime(0.01, eerieTime + 0.1);
+        
+        eerieOsc.start(eerieTime);
+        eerieOsc.stop(eerieTime + 0.1);
+        this.musicOscillators.push(eerieOsc);
+      });
+      
+      // Pulsing sub-bass (creates physical tension)
+      [0, 1, 2, 3].forEach(beat => {
+        const pulseTime = startTime + beat * beatDuration;
+        const pulseOsc = this.audioContext!.createOscillator();
+        const pulseGain = this.audioContext!.createGain();
+        
+        pulseOsc.connect(pulseGain);
+        pulseGain.connect(this.musicGainNode!);
+        
+        pulseOsc.frequency.setValueAtTime(65, pulseTime); // C2
+        pulseOsc.type = 'sine';
+        
+        pulseGain.gain.setValueAtTime(0.15, pulseTime);
+        pulseGain.gain.exponentialRampToValueAtTime(0.01, pulseTime + 0.3);
+        
+        pulseOsc.start(pulseTime);
+        pulseOsc.stop(pulseTime + 0.3);
+        this.musicOscillators.push(pulseOsc);
+      });
+    };
+    
+    // Create initial loop
+    createLoop();
+    
+    // Set up infinite looping
+    const loopDuration = beatDuration * 4;
+    const loopInterval = setInterval(() => {
+      if (this.animationId) {
+        createLoop();
+      } else {
+        clearInterval(loopInterval);
+      }
+    }, loopDuration * 1000);
+  }
+
   private playCoinSound() {
     if (!this.audioContext) return;
     
@@ -1482,7 +1615,12 @@ export class GameEngine {
   start() {
     if (!this.animationId) {
       this.lastTime = 0;
-      this.startBackgroundMusic();
+      // Choose music based on whether there's a boss
+      if (this.boss) {
+        this.startBossMusic();
+      } else {
+        this.startBackgroundMusic();
+      }
       this.gameLoop(0);
     }
   }
