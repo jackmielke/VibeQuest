@@ -25,10 +25,8 @@ const Index = () => {
     <Game 
       selectedCharacter={selectedCharacter} 
       gameMode={selectedMode}
-      onChangeCharacter={() => {
-        setSelectedCharacter(null);
-        setSelectedMode(null);
-      }}
+      onChangeCharacter={() => setSelectedCharacter(null)}
+      onChangeMode={() => setSelectedMode(null)}
     />
   );
 };

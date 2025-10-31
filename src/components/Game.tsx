@@ -21,9 +21,10 @@ interface GameProps {
   selectedCharacter: Character;
   gameMode: GameMode;
   onChangeCharacter?: () => void;
+  onChangeMode?: () => void;
 }
 
-export const Game = ({ selectedCharacter, gameMode, onChangeCharacter }: GameProps) => {
+export const Game = ({ selectedCharacter, gameMode, onChangeCharacter, onChangeMode }: GameProps) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const gameEngineRef = useRef<GameEngine | null>(null);
   const [score, setScore] = useState(0);
@@ -390,7 +391,7 @@ export const Game = ({ selectedCharacter, gameMode, onChangeCharacter }: GamePro
         </div>
       </div>
 
-      {/* Timer Display */}
+      {/* Timer and Controls Display */}
       <div className="absolute top-4 right-4 z-10 flex gap-2">
         <div className="bg-card/80 backdrop-blur-sm rounded-2xl px-6 py-3" style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.15)' }}>
           <div className="flex items-center gap-3">
@@ -401,6 +402,34 @@ export const Game = ({ selectedCharacter, gameMode, onChangeCharacter }: GamePro
             </div>
           </div>
         </div>
+        {onChangeCharacter && (
+          <button
+            onClick={onChangeCharacter}
+            className="bg-card/80 backdrop-blur-sm rounded-2xl px-4 hover:bg-card transition-colors flex items-center justify-center"
+            style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.15)' }}
+            title="Change Character"
+          >
+            <span className="text-2xl">🎮</span>
+          </button>
+        )}
+        {onChangeMode && (
+          <button
+            onClick={onChangeMode}
+            className="bg-card/80 backdrop-blur-sm rounded-2xl px-4 hover:bg-card transition-colors flex items-center justify-center"
+            style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.15)' }}
+            title="Change Game Mode"
+          >
+            <span className="text-2xl">🎯</span>
+          </button>
+        )}
+        <button
+          onClick={handleRestart}
+          className="bg-card/80 backdrop-blur-sm rounded-2xl px-4 hover:bg-card transition-colors flex items-center justify-center"
+          style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.15)' }}
+          title="Restart World"
+        >
+          <span className="text-2xl">🔄</span>
+        </button>
         <button
           onClick={handleGoHome}
           className="bg-card/80 backdrop-blur-sm rounded-2xl px-4 hover:bg-card transition-colors flex items-center justify-center"
@@ -408,14 +437,6 @@ export const Game = ({ selectedCharacter, gameMode, onChangeCharacter }: GamePro
           title="Back to Home"
         >
           <span className="text-2xl">🏠</span>
-        </button>
-        <button
-          onClick={handleRestart}
-          className="bg-card/80 backdrop-blur-sm rounded-2xl px-4 hover:bg-card transition-colors flex items-center justify-center"
-          style={{ boxShadow: '0 4px 20px hsl(var(--primary) / 0.15)' }}
-          title="Restart Game"
-        >
-          <span className="text-2xl">🔄</span>
         </button>
       </div>
 
