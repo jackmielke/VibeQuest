@@ -621,14 +621,15 @@ export class GameEngine {
   }
 
   private nextWorld() {
-    this.currentWorld++;
-    if (this.currentWorld >= WORLDS.length) {
-      this.config.onAllLevelsComplete();
-      this.stop();
-    } else {
-      this.config.onLevelComplete(this.currentWorld, WORLDS.length);
-      this.loadWorld(this.currentWorld);
-    }
+    // No longer auto-progress - just notify that level is complete
+    this.config.onLevelComplete(this.currentWorld, WORLDS.length);
+    this.stop(); // Stop the game engine to show world selection
+  }
+
+  // Public method to load a specific world (called from UI)
+  loadSpecificWorld(worldIndex: number) {
+    this.loadWorld(worldIndex);
+    this.start();
   }
 
   private setupEventListeners() {
@@ -908,12 +909,8 @@ export class GameEngine {
     // Goal collision
     if (this.goal && this.checkCollision(this.player, this.goal)) {
       this.playLevelClearSound();
-      if (this.currentWorld === WORLDS.length - 1) {
-        this.config.onGameWon();
-        this.stop();
-      } else {
-        this.nextWorld();
-      }
+      // Always show world selection after completing a level
+      this.nextWorld();
     }
 
     // Update invulnerability

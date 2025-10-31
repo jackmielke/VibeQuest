@@ -44,6 +44,8 @@ export const Game = ({ selectedCharacter, gameMode, onChangeCharacter }: GamePro
   const [hasSubmitted, setHasSubmitted] = useState(false);
   const [leaderboard, setLeaderboard] = useState<Array<{name: string, time: number, score: number, date: string}>>([]);
   const [enemiesStomped, setEnemiesStomped] = useState(0);
+  const [showWorldSelection, setShowWorldSelection] = useState(false);
+  const [completedWorld, setCompletedWorld] = useState<number | null>(null);
 
   useEffect(() => {
     const checkMobile = () => {
@@ -92,17 +94,13 @@ export const Game = ({ selectedCharacter, gameMode, onChangeCharacter }: GamePro
         setIsGameOver(true);
       },
       onLevelComplete: (level, total) => {
+        setCompletedWorld(level);
         setCurrentLevel(level + 1);
+        setIsGameRunning(false);
+        setShowWorldSelection(true);
       },
       onAllLevelsComplete: () => {
-        if (startTimeRef.current) {
-          const completionTime = Math.floor((Date.now() - startTimeRef.current) / 1000);
-          setFinalTime(completionTime);
-          setElapsedTime(completionTime);
-          startTimeRef.current = null;
-        }
-        setIsGameRunning(false);
-        setIsGameWon(true);
+        // This callback is no longer used since we always show world selection
       },
       onEnemiesStompedUpdate: setEnemiesStomped,
     });
@@ -193,6 +191,25 @@ export const Game = ({ selectedCharacter, gameMode, onChangeCharacter }: GamePro
     setHasSubmitted(false);
     setSelectedLevel(null);
     setEnemiesStomped(0);
+    setShowWorldSelection(false);
+    setCompletedWorld(null);
+  };
+
+  const handleSelectWorld = (worldIndex: number) => {
+    setShowWorldSelection(false);
+    setSelectedLevel(worldIndex);
+    setScore(0);
+    setLives(3);
+    setEnemiesStomped(0);
+    setCurrentLevel(worldIndex + 1);
+    
+    if (gameEngineRef.current) {
+      gameEngineRef.current.loadSpecificWorld(worldIndex);
+      setIsGameRunning(true);
+      if (!startTimeRef.current) {
+        startTimeRef.current = Date.now();
+      }
+    }
   };
 
   const formatTime = (seconds: number) => {
@@ -275,6 +292,13 @@ export const Game = ({ selectedCharacter, gameMode, onChangeCharacter }: GamePro
                     className="game-button text-lg md:text-xl px-8 py-4 hover:scale-105 transition-transform shadow-lg bg-gradient-to-r from-black to-purple-900 border-2 border-cyan-400">
                     🌌 Void Peaks
                   </button>
+                  {gameMode === 'candy-run' && (
+                    <button 
+                      onClick={() => handleStart(4)} 
+                      className="game-button text-lg md:text-xl px-8 py-4 hover:scale-105 transition-transform shadow-lg bg-gradient-to-r from-red-900 to-black border-2 border-red-500 col-span-2">
+                      💀 Boss Battle
+                    </button>
+                  )}
                 </div>
               </div>
               
@@ -518,6 +542,76 @@ export const Game = ({ selectedCharacter, gameMode, onChangeCharacter }: GamePro
                 </div>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* World Selection Screen */}
+      {showWorldSelection && (
+        <div className="absolute inset-0 flex items-center justify-center bg-secondary/80 backdrop-blur-md z-20">
+          <div className="text-center space-y-6 bg-card rounded-3xl p-12 animate-[bounce-in_0.6s_ease-out] max-w-2xl w-full mx-4" style={{ boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }}>
+            <div className="text-8xl">🎊</div>
+            <h2 className="text-4xl md:text-5xl font-bold text-primary">World Complete!</h2>
+            <div className="space-y-2">
+              <p className="text-xl md:text-2xl text-foreground/80">
+                You collected <span className="text-accent font-bold">{score}</span> {gameMode === 'candy-run' ? 'Candy' : 'Vibe Coins'}!
+              </p>
+              {gameMode === 'candy-run' && (
+                <p className="text-lg text-foreground/70">
+                  Escaped {enemiesStomped} Skeletons 💀
+                </p>
+              )}
+              {gameMode !== 'candy-run' && (
+                <p className="text-lg text-foreground/70">
+                  Stomped {enemiesStomped} Troops 👾
+                </p>
+              )}
+            </div>
+            
+            <div className="space-y-4">
+              <p className="text-white/90 text-lg md:text-xl font-semibold">Choose Your Next World</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button 
+                  onClick={() => handleSelectWorld(0)} 
+                  className="game-button text-base md:text-lg px-6 py-4 hover:scale-105 transition-transform shadow-lg bg-gradient-to-r from-green-500 to-blue-500"
+                >
+                  🏝️ Sky Islands
+                </button>
+                <button 
+                  onClick={() => handleSelectWorld(1)} 
+                  className="game-button text-base md:text-lg px-6 py-4 hover:scale-105 transition-transform shadow-lg bg-gradient-to-r from-purple-500 to-pink-500"
+                >
+                  🏰 Cloud Castles
+                </button>
+                <button 
+                  onClick={() => handleSelectWorld(2)} 
+                  className="game-button text-base md:text-lg px-6 py-4 hover:scale-105 transition-transform shadow-lg bg-gradient-to-r from-gray-700 to-blue-600"
+                >
+                  ⚡ Storm Realm
+                </button>
+                <button 
+                  onClick={() => handleSelectWorld(3)} 
+                  className="game-button text-base md:text-lg px-6 py-4 hover:scale-105 transition-transform shadow-lg bg-gradient-to-r from-black to-purple-900 border-2 border-cyan-400"
+                >
+                  🌌 Void Peaks
+                </button>
+                {gameMode === 'candy-run' && (
+                  <button 
+                    onClick={() => handleSelectWorld(4)} 
+                    className="game-button text-base md:text-lg px-6 py-4 hover:scale-105 transition-transform shadow-lg bg-gradient-to-r from-red-900 to-black border-2 border-red-500 col-span-full"
+                  >
+                    💀 Boss Battle
+                  </button>
+                )}
+              </div>
+              
+              <button 
+                onClick={handleGoHome}
+                className="game-button text-lg px-6 py-3 w-full bg-secondary hover:bg-secondary/80 mt-4"
+              >
+                🏠 Back to Home
+              </button>
+            </div>
           </div>
         </div>
       )}
