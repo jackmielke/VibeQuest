@@ -77,7 +77,7 @@ export class GameEngine {
   private decorations: Array<GameObject & { decorationType: string }> = [];
   private enemies: Enemy[] = [];
   private boss: (GameObject & { health: number; maxHealth: number; velocityX: number; direction: number; attackCooldown: number }) | null = null;
-  private goal: GameObject | null = null;
+  private goal: (GameObject & { visible: boolean }) | null = null;
   private score = 0;
   private cameraX = 0;
   private lives = 3;
@@ -749,8 +749,8 @@ export class GameEngine {
       this.boss = null;
     }
 
-    // Load goal
-    this.goal = { ...world.goal, type: 'goal' };
+    // Load goal - hide it if there's a boss
+    this.goal = { ...world.goal, type: 'goal', visible: !world.boss };
   }
 
   private nextWorld() {
@@ -1031,6 +1031,11 @@ export class GameEngine {
             this.score += 20; // Big bonus for defeating boss
             this.config.onScoreUpdate(this.score);
             this.boss = null; // Remove boss
+            
+            // Show the goal portal after defeating boss
+            if (this.goal) {
+              this.goal.visible = true;
+            }
           }
         } else if (!isStomping) {
           // Hit from side - take damage
@@ -1504,8 +1509,8 @@ export class GameEngine {
       this.ctx.strokeRect(barX, barY, barWidth, barHeight);
     }
 
-    // Draw goal
-    if (this.goal && this.images['portal']) {
+    // Draw goal (only if visible)
+    if (this.goal && this.goal.visible && this.images['portal']) {
       this.ctx.save();
       this.ctx.shadowColor = 'rgba(168, 85, 247, 0.8)';
       this.ctx.shadowBlur = 30;
