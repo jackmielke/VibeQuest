@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { CharacterSelection } from '@/components/CharacterSelection';
 import { GameModeSelection, GameMode } from '@/components/GameModeSelection';
 import { Game } from '@/components/Game';
+import { BossRushGame } from '@/components/BossRushGame';
 import { Character } from '@/hooks/useCharacters';
 
 const Index = () => {
@@ -17,6 +18,21 @@ const Index = () => {
       <GameModeSelection 
         onSelectMode={setSelectedMode} 
         onBack={() => setSelectedCharacter(null)}
+      />
+    );
+  }
+
+  // Boss Rush mode uses its own dedicated game component
+  if (selectedMode === 'boss-rush') {
+    return (
+      <BossRushGame
+        selectedCharacter={selectedCharacter}
+        onBack={() => {
+          setSelectedCharacter(null);
+          setSelectedMode(null);
+        }}
+        onChangeCharacter={() => setSelectedCharacter(null)}
+        onChangeMode={() => setSelectedMode(null)}
       />
     );
   }
