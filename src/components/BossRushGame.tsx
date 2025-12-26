@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import { BossRushEngine, PLANT_BOSSES } from '@/lib/bossRushEngine';
 import { Character } from '@/hooks/useCharacters';
 import landingBackground from '@/assets/landing-background.png';
@@ -17,6 +17,7 @@ interface BossRushGameProps {
 export const BossRushGame = ({ selectedCharacter, onBack, onChangeCharacter, onChangeMode }: BossRushGameProps) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<BossRushEngine | null>(null);
+  const [isReady, setIsReady] = useState(false);
   const [isStarted, setIsStarted] = useState(false);
   const [isGameOver, setIsGameOver] = useState(false);
   const [isVictory, setIsVictory] = useState(false);
@@ -43,14 +44,20 @@ export const BossRushGame = ({ selectedCharacter, onBack, onChangeCharacter, onC
 
     // Load assets
     const loadAssets = async () => {
-      await Promise.all([
-        engine.loadImage(selectedCharacter.image_url, 'player'),
-        engine.loadImage(bossPotatoSprite, 'bossPotato'),
-        engine.loadImage(bossOnionSprite, 'bossOnion'),
-        engine.loadImage(bossCarrotSprite, 'bossCarrot'),
-        engine.loadImage(projectileSprite, 'projectile'),
-      ]);
-      await engine.init(0);
+      try {
+        await Promise.all([
+          engine.loadImage(selectedCharacter.image_url, 'player'),
+          engine.loadImage(bossPotatoSprite, 'bossPotato'),
+          engine.loadImage(bossOnionSprite, 'bossOnion'),
+          engine.loadImage(bossCarrotSprite, 'bossCarrot'),
+          engine.loadImage(projectileSprite, 'projectile'),
+        ]);
+        await engine.init(0);
+        setIsReady(true);
+      } catch (error) {
+        console.error('Failed to load assets:', error);
+        setIsReady(true); // Still allow playing with fallback graphics
+      }
     };
 
     loadAssets();
@@ -58,76 +65,131 @@ export const BossRushGame = ({ selectedCharacter, onBack, onChangeCharacter, onC
     return () => engine.stop();
   }, [selectedCharacter]);
 
-  const handleStart = () => {
+  const handleStart = useCallback(() => {
     setIsStarted(true);
     setIsGameOver(false);
     setIsVictory(false);
     engineRef.current?.start();
-  };
+  }, []);
 
-  const handleRestart = () => {
+  const handleRestart = useCallback(() => {
     setIsGameOver(false);
     setIsVictory(false);
     setLives(3);
     setScore(0);
     setCurrentBoss(0);
     engineRef.current?.restart();
-  };
+  }, []);
 
-  if (!isStarted || isGameOver || isVictory) {
-    return (
-      <div className="fixed inset-0 flex items-center justify-center" style={{ backgroundImage: `url(${landingBackground})`, backgroundSize: 'cover' }}>
-        <div className="bg-black/80 backdrop-blur-xl rounded-3xl p-8 text-center space-y-6 max-w-lg">
-          {isGameOver && (
-            <>
-              <h1 className="text-5xl font-bold text-red-500">GAME OVER</h1>
-              <p className="text-2xl text-white">Score: {score}</p>
-            </>
-          )}
-          {isVictory && (
-            <>
-              <h1 className="text-5xl font-bold text-yellow-400">VICTORY!</h1>
-              <p className="text-2xl text-white">All bosses defeated!</p>
-              <p className="text-xl text-white">Final Score: {score}</p>
-            </>
-          )}
-          {!isGameOver && !isVictory && (
-            <>
-              <h1 className="text-5xl font-bold text-white">🥕 BOSS RUSH 🥔</h1>
-              <p className="text-lg text-white/80">Defeat the Root Pack!</p>
-              <div className="text-left text-white/70 text-sm space-y-1">
-                <p>🎮 Arrow keys to move</p>
-                <p>⬆️ Space/Up to jump</p>
-                <p>💥 X/Z/Ctrl to shoot</p>
-              </div>
-            </>
-          )}
-          <div className="flex gap-4 justify-center">
-            <button onClick={isGameOver || isVictory ? handleRestart : handleStart} className="px-8 py-4 bg-green-600 hover:bg-green-500 text-white font-bold rounded-xl text-xl">
-              {isGameOver || isVictory ? 'Try Again' : 'START'}
-            </button>
-            <button onClick={onBack} className="px-8 py-4 bg-gray-600 hover:bg-gray-500 text-white font-bold rounded-xl text-xl">
-              Back
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const handleGoBack = useCallback(() => {
+    engineRef.current?.stop();
+    onBack();
+  }, [onBack]);
+
+  // Show menu overlay
+  const showMenu = !isStarted || isGameOver || isVictory;
 
   return (
     <div className="fixed inset-0 bg-black flex items-center justify-center">
-      <canvas ref={canvasRef} width={900} height={550} className="border-4 border-purple-500 rounded-lg" />
-      <div className="absolute top-4 right-4 flex gap-2">
-        {onChangeCharacter && (
-          <button onClick={onChangeCharacter} className="bg-card/80 backdrop-blur-sm rounded-xl px-4 py-2" title="Change Character">🎮</button>
-        )}
-        {onChangeMode && (
-          <button onClick={onChangeMode} className="bg-card/80 backdrop-blur-sm rounded-xl px-4 py-2" title="Change Mode">🎯</button>
-        )}
-        <button onClick={handleRestart} className="bg-card/80 backdrop-blur-sm rounded-xl px-4 py-2" title="Restart">🔄</button>
-        <button onClick={onBack} className="bg-card/80 backdrop-blur-sm rounded-xl px-4 py-2" title="Back">🏠</button>
-      </div>
+      {/* Canvas is always rendered */}
+      <canvas 
+        ref={canvasRef} 
+        width={900} 
+        height={550} 
+        className="border-4 border-purple-500 rounded-lg"
+      />
+      
+      {/* Menu overlay */}
+      {showMenu && (
+        <div 
+          className="absolute inset-0 flex items-center justify-center"
+          style={{ 
+            backgroundImage: `url(${landingBackground})`, 
+            backgroundSize: 'cover',
+            backgroundPosition: 'center'
+          }}
+        >
+          <div className="bg-black/80 backdrop-blur-xl rounded-3xl p-8 text-center space-y-6 max-w-lg">
+            {isGameOver && (
+              <>
+                <h1 className="text-5xl font-bold text-red-500">GAME OVER</h1>
+                <p className="text-2xl text-white">Score: {score}</p>
+              </>
+            )}
+            {isVictory && (
+              <>
+                <h1 className="text-5xl font-bold text-yellow-400">VICTORY!</h1>
+                <p className="text-2xl text-white">All bosses defeated!</p>
+                <p className="text-xl text-white">Final Score: {score}</p>
+              </>
+            )}
+            {!isGameOver && !isVictory && (
+              <>
+                <h1 className="text-5xl font-bold text-white">🥕 BOSS RUSH 🥔</h1>
+                <p className="text-lg text-white/80">Defeat the Root Pack!</p>
+                <div className="text-left text-white/70 text-sm space-y-1">
+                  <p>🎮 Arrow keys to move</p>
+                  <p>⬆️ Space/Up to jump</p>
+                  <p>💥 X/Z/Ctrl to shoot</p>
+                </div>
+              </>
+            )}
+            <div className="flex gap-4 justify-center">
+              <button 
+                onClick={isGameOver || isVictory ? handleRestart : handleStart} 
+                disabled={!isReady}
+                className="px-8 py-4 bg-green-600 hover:bg-green-500 disabled:bg-gray-600 text-white font-bold rounded-xl text-xl transition-colors"
+              >
+                {!isReady ? 'Loading...' : (isGameOver || isVictory ? 'Try Again' : 'START')}
+              </button>
+              <button 
+                onClick={handleGoBack} 
+                className="px-8 py-4 bg-gray-600 hover:bg-gray-500 text-white font-bold rounded-xl text-xl transition-colors"
+              >
+                Back
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      
+      {/* Game UI controls - only show when playing */}
+      {!showMenu && (
+        <div className="absolute top-4 right-4 flex gap-2">
+          {onChangeCharacter && (
+            <button 
+              onClick={() => { engineRef.current?.stop(); onChangeCharacter(); }} 
+              className="bg-card/80 backdrop-blur-sm rounded-xl px-4 py-2 hover:bg-card transition-colors" 
+              title="Change Character"
+            >
+              🎮
+            </button>
+          )}
+          {onChangeMode && (
+            <button 
+              onClick={() => { engineRef.current?.stop(); onChangeMode(); }} 
+              className="bg-card/80 backdrop-blur-sm rounded-xl px-4 py-2 hover:bg-card transition-colors" 
+              title="Change Mode"
+            >
+              🎯
+            </button>
+          )}
+          <button 
+            onClick={handleRestart} 
+            className="bg-card/80 backdrop-blur-sm rounded-xl px-4 py-2 hover:bg-card transition-colors" 
+            title="Restart"
+          >
+            🔄
+          </button>
+          <button 
+            onClick={handleGoBack} 
+            className="bg-card/80 backdrop-blur-sm rounded-xl px-4 py-2 hover:bg-card transition-colors" 
+            title="Back"
+          >
+            🏠
+          </button>
+        </div>
+      )}
     </div>
   );
 };
