@@ -1,0 +1,1006 @@
+// Boss Rush Game Engine - Run and gun style boss fights
+
+export interface BossPhase {
+  name: string;
+  healthThreshold: number; // Percentage of health when this phase activates (1.0 = 100%)
+  attackPattern: 'ground_pound' | 'projectile_barrage' | 'charge' | 'tears' | 'summon' | 'beam';
+  attackSpeed: number;
+  moveSpeed: number;
+}
+
+export interface BossConfig {
+  id: string;
+  name: string;
+  maxHealth: number;
+  width: number;
+  height: number;
+  phases: BossPhase[];
+  imageKey: string;
+}
+
+export interface BossRushConfig {
+  onScoreUpdate: (score: number) => void;
+  onBossDefeated: (bossIndex: number, totalBosses: number) => void;
+  onPlayerHit: (livesRemaining: number) => void;
+  onGameOver: () => void;
+  onAllBossesDefeated: () => void;
+  onBossHealthUpdate: (health: number, maxHealth: number) => void;
+}
+
+interface Projectile {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  velocityX: number;
+  velocityY: number;
+  isPlayerProjectile: boolean;
+  active: boolean;
+}
+
+interface Player {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  velocityX: number;
+  velocityY: number;
+  isJumping: boolean;
+  direction: 'left' | 'right';
+  isShooting: boolean;
+  shootCooldown: number;
+  isInvulnerable: boolean;
+  invulnerabilityTimer: number;
+}
+
+interface Boss {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  health: number;
+  maxHealth: number;
+  currentPhase: number;
+  attackTimer: number;
+  moveDirection: number;
+  isAttacking: boolean;
+  attackType: string;
+  hitFlash: number;
+}
+
+interface Particle {
+  x: number;
+  y: number;
+  velocityX: number;
+  velocityY: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  size: number;
+}
+
+// Define the plant bosses
+export const PLANT_BOSSES: BossConfig[] = [
+  {
+    id: 'potato',
+    name: 'Spud the Furious',
+    maxHealth: 100,
+    width: 150,
+    height: 150,
+    imageKey: 'bossPotato',
+    phases: [
+      { name: 'Ground Pound', healthThreshold: 1.0, attackPattern: 'ground_pound', attackSpeed: 2, moveSpeed: 100 },
+      { name: 'Rage Mode', healthThreshold: 0.5, attackPattern: 'charge', attackSpeed: 1.5, moveSpeed: 200 },
+    ]
+  },
+  {
+    id: 'onion',
+    name: 'Weepy the Onion',
+    maxHealth: 150,
+    width: 140,
+    height: 160,
+    imageKey: 'bossOnion',
+    phases: [
+      { name: 'Tear Drops', healthThreshold: 1.0, attackPattern: 'tears', attackSpeed: 1.5, moveSpeed: 80 },
+      { name: 'Cry Storm', healthThreshold: 0.6, attackPattern: 'projectile_barrage', attackSpeed: 1, moveSpeed: 120 },
+      { name: 'Final Tears', healthThreshold: 0.3, attackPattern: 'tears', attackSpeed: 0.8, moveSpeed: 150 },
+    ]
+  },
+  {
+    id: 'carrot',
+    name: 'Carrot King',
+    maxHealth: 200,
+    width: 160,
+    height: 180,
+    imageKey: 'bossCarrot',
+    phases: [
+      { name: 'Royal Charge', healthThreshold: 1.0, attackPattern: 'charge', attackSpeed: 2, moveSpeed: 150 },
+      { name: 'Beam Attack', healthThreshold: 0.7, attackPattern: 'beam', attackSpeed: 3, moveSpeed: 100 },
+      { name: 'Summon Minions', healthThreshold: 0.4, attackPattern: 'summon', attackSpeed: 4, moveSpeed: 80 },
+      { name: 'Final Stand', healthThreshold: 0.2, attackPattern: 'projectile_barrage', attackSpeed: 0.5, moveSpeed: 200 },
+    ]
+  }
+];
+
+export class BossRushEngine {
+  private canvas: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  private config: BossRushConfig;
+  private animationId: number | null = null;
+  private keys: { [key: string]: boolean } = {};
+  private images: { [key: string]: HTMLImageElement } = {};
+  private touchControls = { left: false, right: false, jump: false, shoot: false };
+  private audioContext: AudioContext | null = null;
+  private lastTime = 0;
+
+  // Game state
+  private player: Player;
+  private boss: Boss | null = null;
+  private currentBossIndex = 0;
+  private projectiles: Projectile[] = [];
+  private particles: Particle[] = [];
+  private score = 0;
+  private lives = 3;
+  private gameStarted = false;
+
+  // Constants
+  private readonly GRAVITY = 1200;
+  private readonly JUMP_FORCE = -600;
+  private readonly MOVE_SPEED = 350;
+  private readonly SHOOT_COOLDOWN = 0.15; // seconds between shots
+  private readonly PROJECTILE_SPEED = 600;
+  private readonly GROUND_Y = 450;
+
+  constructor(canvas: HTMLCanvasElement, config: BossRushConfig) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d')!;
+    this.config = config;
+
+    this.player = this.createPlayer();
+    this.setupEventListeners();
+    this.initAudio();
+  }
+
+  private createPlayer(): Player {
+    return {
+      x: 100,
+      y: this.GROUND_Y - 60,
+      width: 50,
+      height: 60,
+      velocityX: 0,
+      velocityY: 0,
+      isJumping: false,
+      direction: 'right',
+      isShooting: false,
+      shootCooldown: 0,
+      isInvulnerable: false,
+      invulnerabilityTimer: 0,
+    };
+  }
+
+  private initAudio() {
+    try {
+      this.audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
+    } catch (e) {
+      console.warn('Web Audio API not supported');
+    }
+  }
+
+  private playShootSound() {
+    if (!this.audioContext) return;
+    const osc = this.audioContext.createOscillator();
+    const gain = this.audioContext.createGain();
+    osc.connect(gain);
+    gain.connect(this.audioContext.destination);
+    osc.frequency.setValueAtTime(800, this.audioContext.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(400, this.audioContext.currentTime + 0.1);
+    osc.type = 'square';
+    gain.gain.setValueAtTime(0.1, this.audioContext.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + 0.1);
+    osc.start();
+    osc.stop(this.audioContext.currentTime + 0.1);
+  }
+
+  private playHitSound() {
+    if (!this.audioContext) return;
+    const osc = this.audioContext.createOscillator();
+    const gain = this.audioContext.createGain();
+    osc.connect(gain);
+    gain.connect(this.audioContext.destination);
+    osc.frequency.setValueAtTime(200, this.audioContext.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(50, this.audioContext.currentTime + 0.2);
+    osc.type = 'sawtooth';
+    gain.gain.setValueAtTime(0.2, this.audioContext.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + 0.2);
+    osc.start();
+    osc.stop(this.audioContext.currentTime + 0.2);
+  }
+
+  private playBossHitSound() {
+    if (!this.audioContext) return;
+    const osc = this.audioContext.createOscillator();
+    const gain = this.audioContext.createGain();
+    osc.connect(gain);
+    gain.connect(this.audioContext.destination);
+    osc.frequency.setValueAtTime(300, this.audioContext.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(100, this.audioContext.currentTime + 0.15);
+    osc.type = 'triangle';
+    gain.gain.setValueAtTime(0.15, this.audioContext.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + 0.15);
+    osc.start();
+    osc.stop(this.audioContext.currentTime + 0.15);
+  }
+
+  private setupEventListeners() {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      this.keys[e.code] = true;
+      if (e.code === 'Space' || e.code === 'ArrowUp') {
+        e.preventDefault();
+      }
+    };
+
+    const handleKeyUp = (e: KeyboardEvent) => {
+      this.keys[e.code] = false;
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+
+    // Touch controls
+    this.canvas.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      const touch = e.touches[0];
+      const rect = this.canvas.getBoundingClientRect();
+      const x = touch.clientX - rect.left;
+      const y = touch.clientY - rect.top;
+
+      if (x < this.canvas.width / 3) {
+        this.touchControls.left = true;
+      } else if (x > this.canvas.width * 2 / 3) {
+        this.touchControls.right = true;
+      }
+      if (y < this.canvas.height / 2) {
+        this.touchControls.jump = true;
+      }
+      if (y > this.canvas.height / 2 && x > this.canvas.width / 3 && x < this.canvas.width * 2 / 3) {
+        this.touchControls.shoot = true;
+      }
+    });
+
+    this.canvas.addEventListener('touchend', () => {
+      this.touchControls = { left: false, right: false, jump: false, shoot: false };
+    });
+  }
+
+  async loadImage(src: string, key: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        this.images[key] = img;
+        resolve();
+      };
+      img.onerror = reject;
+      img.src = src;
+    });
+  }
+
+  async init(startingBoss: number = 0) {
+    this.currentBossIndex = startingBoss;
+    this.loadBoss(this.currentBossIndex);
+    this.player = this.createPlayer();
+    this.lives = 3;
+    this.score = 0;
+    this.projectiles = [];
+    this.particles = [];
+    this.gameStarted = false;
+  }
+
+  private loadBoss(index: number) {
+    if (index >= PLANT_BOSSES.length) {
+      this.config.onAllBossesDefeated();
+      return;
+    }
+
+    const bossConfig = PLANT_BOSSES[index];
+    this.boss = {
+      x: this.canvas.width - bossConfig.width - 50,
+      y: this.GROUND_Y - bossConfig.height,
+      width: bossConfig.width,
+      height: bossConfig.height,
+      health: bossConfig.maxHealth,
+      maxHealth: bossConfig.maxHealth,
+      currentPhase: 0,
+      attackTimer: 2, // Initial delay before first attack
+      moveDirection: -1,
+      isAttacking: false,
+      attackType: bossConfig.phases[0].attackPattern,
+      hitFlash: 0,
+    };
+
+    this.projectiles = [];
+    this.player = this.createPlayer();
+    this.config.onBossHealthUpdate(this.boss.health, this.boss.maxHealth);
+  }
+
+  start() {
+    this.gameStarted = true;
+    this.lastTime = performance.now();
+    this.gameLoop(this.lastTime);
+  }
+
+  stop() {
+    if (this.animationId) {
+      cancelAnimationFrame(this.animationId);
+      this.animationId = null;
+    }
+  }
+
+  restart() {
+    this.stop();
+    this.init(this.currentBossIndex);
+    this.start();
+  }
+
+  private gameLoop(currentTime: number) {
+    const deltaTime = Math.min((currentTime - this.lastTime) / 1000, 0.05);
+    this.lastTime = currentTime;
+
+    this.update(deltaTime);
+    this.render();
+
+    this.animationId = requestAnimationFrame((t) => this.gameLoop(t));
+  }
+
+  private update(deltaTime: number) {
+    this.handleInput(deltaTime);
+    this.updatePlayer(deltaTime);
+    this.updateBoss(deltaTime);
+    this.updateProjectiles(deltaTime);
+    this.updateParticles(deltaTime);
+    this.checkCollisions();
+  }
+
+  private handleInput(deltaTime: number) {
+    // Movement
+    if (this.keys['ArrowLeft'] || this.keys['KeyA'] || this.touchControls.left) {
+      this.player.velocityX = -this.MOVE_SPEED;
+      this.player.direction = 'left';
+    } else if (this.keys['ArrowRight'] || this.keys['KeyD'] || this.touchControls.right) {
+      this.player.velocityX = this.MOVE_SPEED;
+      this.player.direction = 'right';
+    } else {
+      this.player.velocityX *= 0.8;
+    }
+
+    // Jump
+    if ((this.keys['ArrowUp'] || this.keys['KeyW'] || this.keys['Space'] || this.touchControls.jump) && !this.player.isJumping) {
+      this.player.velocityY = this.JUMP_FORCE;
+      this.player.isJumping = true;
+    }
+
+    // Shoot
+    if ((this.keys['KeyX'] || this.keys['KeyZ'] || this.keys['ControlLeft'] || this.keys['ControlRight'] || this.touchControls.shoot) && this.player.shootCooldown <= 0) {
+      this.shoot();
+      this.player.shootCooldown = this.SHOOT_COOLDOWN;
+    }
+
+    if (this.player.shootCooldown > 0) {
+      this.player.shootCooldown -= deltaTime;
+    }
+  }
+
+  private shoot() {
+    this.playShootSound();
+    
+    const projectile: Projectile = {
+      x: this.player.direction === 'right' ? this.player.x + this.player.width : this.player.x - 15,
+      y: this.player.y + this.player.height / 2 - 7,
+      width: 15,
+      height: 15,
+      velocityX: this.player.direction === 'right' ? this.PROJECTILE_SPEED : -this.PROJECTILE_SPEED,
+      velocityY: 0,
+      isPlayerProjectile: true,
+      active: true,
+    };
+
+    this.projectiles.push(projectile);
+    this.player.isShooting = true;
+    setTimeout(() => { this.player.isShooting = false; }, 100);
+
+    // Muzzle flash particles
+    for (let i = 0; i < 5; i++) {
+      this.particles.push({
+        x: projectile.x,
+        y: projectile.y + 7,
+        velocityX: (Math.random() - 0.5) * 100 + (this.player.direction === 'right' ? 50 : -50),
+        velocityY: (Math.random() - 0.5) * 100,
+        life: 0.2,
+        maxLife: 0.2,
+        color: '#FFD700',
+        size: 3 + Math.random() * 3,
+      });
+    }
+  }
+
+  private updatePlayer(deltaTime: number) {
+    // Apply gravity
+    this.player.velocityY += this.GRAVITY * deltaTime;
+    
+    // Update position
+    this.player.x += this.player.velocityX * deltaTime;
+    this.player.y += this.player.velocityY * deltaTime;
+
+    // Ground collision
+    if (this.player.y + this.player.height > this.GROUND_Y) {
+      this.player.y = this.GROUND_Y - this.player.height;
+      this.player.velocityY = 0;
+      this.player.isJumping = false;
+    }
+
+    // Screen bounds
+    if (this.player.x < 0) this.player.x = 0;
+    if (this.player.x + this.player.width > this.canvas.width) {
+      this.player.x = this.canvas.width - this.player.width;
+    }
+
+    // Invulnerability timer
+    if (this.player.isInvulnerable) {
+      this.player.invulnerabilityTimer -= deltaTime;
+      if (this.player.invulnerabilityTimer <= 0) {
+        this.player.isInvulnerable = false;
+      }
+    }
+  }
+
+  private updateBoss(deltaTime: number) {
+    if (!this.boss) return;
+
+    const bossConfig = PLANT_BOSSES[this.currentBossIndex];
+    
+    // Update phase based on health
+    const healthPercent = this.boss.health / this.boss.maxHealth;
+    for (let i = bossConfig.phases.length - 1; i >= 0; i--) {
+      if (healthPercent <= bossConfig.phases[i].healthThreshold) {
+        if (this.boss.currentPhase !== i) {
+          this.boss.currentPhase = i;
+          this.boss.attackType = bossConfig.phases[i].attackPattern;
+        }
+        break;
+      }
+    }
+
+    const currentPhase = bossConfig.phases[this.boss.currentPhase];
+
+    // Boss hit flash
+    if (this.boss.hitFlash > 0) {
+      this.boss.hitFlash -= deltaTime;
+    }
+
+    // Boss AI based on attack pattern
+    this.boss.attackTimer -= deltaTime;
+
+    if (this.boss.attackTimer <= 0) {
+      this.executeBossAttack(currentPhase);
+      this.boss.attackTimer = currentPhase.attackSpeed;
+    }
+
+    // Movement
+    this.boss.x += this.boss.moveDirection * currentPhase.moveSpeed * deltaTime;
+
+    // Bounce off walls
+    if (this.boss.x < this.canvas.width / 2) {
+      this.boss.moveDirection = 1;
+    } else if (this.boss.x + this.boss.width > this.canvas.width - 20) {
+      this.boss.moveDirection = -1;
+    }
+
+    // Keep boss grounded
+    this.boss.y = this.GROUND_Y - this.boss.height;
+  }
+
+  private executeBossAttack(phase: BossPhase) {
+    if (!this.boss) return;
+
+    switch (phase.attackPattern) {
+      case 'ground_pound':
+        // Spawn dirt projectiles
+        for (let i = 0; i < 5; i++) {
+          this.projectiles.push({
+            x: this.boss.x + this.boss.width / 2 - 10 + (i - 2) * 40,
+            y: this.GROUND_Y - 20,
+            width: 20,
+            height: 20,
+            velocityX: (i - 2) * 80,
+            velocityY: -400 - Math.random() * 200,
+            isPlayerProjectile: false,
+            active: true,
+          });
+        }
+        break;
+
+      case 'tears':
+        // Crying tears falling down
+        for (let i = 0; i < 3; i++) {
+          this.projectiles.push({
+            x: this.boss.x + 20 + Math.random() * (this.boss.width - 40),
+            y: this.boss.y + 40,
+            width: 15,
+            height: 20,
+            velocityX: (Math.random() - 0.5) * 100,
+            velocityY: 200 + Math.random() * 150,
+            isPlayerProjectile: false,
+            active: true,
+          });
+        }
+        break;
+
+      case 'projectile_barrage':
+        // Aimed projectiles at player
+        const angle = Math.atan2(
+          this.player.y - this.boss.y,
+          this.player.x - this.boss.x
+        );
+        for (let i = -1; i <= 1; i++) {
+          const spreadAngle = angle + i * 0.2;
+          this.projectiles.push({
+            x: this.boss.x,
+            y: this.boss.y + this.boss.height / 2,
+            width: 20,
+            height: 20,
+            velocityX: Math.cos(spreadAngle) * 300,
+            velocityY: Math.sin(spreadAngle) * 300,
+            isPlayerProjectile: false,
+            active: true,
+          });
+        }
+        break;
+
+      case 'charge':
+        // Boss charges toward player
+        this.boss.moveDirection = this.player.x < this.boss.x ? -1 : 1;
+        break;
+
+      case 'beam':
+        // Horizontal beam
+        for (let i = 0; i < 8; i++) {
+          setTimeout(() => {
+            if (this.boss) {
+              this.projectiles.push({
+                x: 0,
+                y: this.boss.y + this.boss.height / 2 + (Math.random() - 0.5) * 40,
+                width: 30,
+                height: 15,
+                velocityX: 500,
+                velocityY: 0,
+                isPlayerProjectile: false,
+                active: true,
+              });
+            }
+          }, i * 100);
+        }
+        break;
+
+      case 'summon':
+        // Spawn small projectiles from sides
+        for (let i = 0; i < 4; i++) {
+          this.projectiles.push({
+            x: Math.random() < 0.5 ? 0 : this.canvas.width,
+            y: 100 + Math.random() * 200,
+            width: 25,
+            height: 25,
+            velocityX: Math.random() < 0.5 ? 200 : -200,
+            velocityY: 50 + Math.random() * 100,
+            isPlayerProjectile: false,
+            active: true,
+          });
+        }
+        break;
+    }
+
+    this.boss.isAttacking = true;
+    setTimeout(() => {
+      if (this.boss) this.boss.isAttacking = false;
+    }, 300);
+  }
+
+  private updateProjectiles(deltaTime: number) {
+    for (const proj of this.projectiles) {
+      if (!proj.active) continue;
+
+      proj.x += proj.velocityX * deltaTime;
+      proj.y += proj.velocityY * deltaTime;
+
+      // Apply gravity to enemy projectiles
+      if (!proj.isPlayerProjectile) {
+        proj.velocityY += 300 * deltaTime;
+      }
+
+      // Remove off-screen projectiles
+      if (proj.x < -50 || proj.x > this.canvas.width + 50 ||
+          proj.y < -50 || proj.y > this.canvas.height + 50) {
+        proj.active = false;
+      }
+    }
+
+    // Clean up inactive projectiles
+    this.projectiles = this.projectiles.filter(p => p.active);
+  }
+
+  private updateParticles(deltaTime: number) {
+    for (const particle of this.particles) {
+      particle.x += particle.velocityX * deltaTime;
+      particle.y += particle.velocityY * deltaTime;
+      particle.life -= deltaTime;
+    }
+
+    this.particles = this.particles.filter(p => p.life > 0);
+  }
+
+  private checkCollisions() {
+    if (!this.boss) return;
+
+    // Player projectiles hitting boss
+    for (const proj of this.projectiles) {
+      if (proj.isPlayerProjectile && proj.active) {
+        if (this.checkRectCollision(proj, this.boss)) {
+          proj.active = false;
+          this.boss.health -= 5;
+          this.boss.hitFlash = 0.1;
+          this.score += 10;
+          this.config.onScoreUpdate(this.score);
+          this.config.onBossHealthUpdate(this.boss.health, this.boss.maxHealth);
+          this.playBossHitSound();
+
+          // Hit particles
+          for (let i = 0; i < 8; i++) {
+            this.particles.push({
+              x: proj.x,
+              y: proj.y,
+              velocityX: (Math.random() - 0.5) * 200,
+              velocityY: (Math.random() - 0.5) * 200,
+              life: 0.3,
+              maxLife: 0.3,
+              color: '#FF6600',
+              size: 4 + Math.random() * 4,
+            });
+          }
+
+          // Check boss death
+          if (this.boss.health <= 0) {
+            this.defeatBoss();
+          }
+        }
+      }
+    }
+
+    // Enemy projectiles hitting player
+    if (!this.player.isInvulnerable) {
+      for (const proj of this.projectiles) {
+        if (!proj.isPlayerProjectile && proj.active) {
+          if (this.checkRectCollision(proj, this.player)) {
+            this.playerHit();
+            proj.active = false;
+          }
+        }
+      }
+
+      // Boss body collision with player
+      if (this.checkRectCollision(this.player, this.boss)) {
+        this.playerHit();
+      }
+    }
+  }
+
+  private checkRectCollision(a: { x: number; y: number; width: number; height: number },
+                              b: { x: number; y: number; width: number; height: number }): boolean {
+    return a.x < b.x + b.width &&
+           a.x + a.width > b.x &&
+           a.y < b.y + b.height &&
+           a.y + a.height > b.y;
+  }
+
+  private playerHit() {
+    this.playHitSound();
+    this.lives--;
+    this.player.isInvulnerable = true;
+    this.player.invulnerabilityTimer = 2;
+
+    // Hit particles
+    for (let i = 0; i < 10; i++) {
+      this.particles.push({
+        x: this.player.x + this.player.width / 2,
+        y: this.player.y + this.player.height / 2,
+        velocityX: (Math.random() - 0.5) * 300,
+        velocityY: (Math.random() - 0.5) * 300,
+        life: 0.5,
+        maxLife: 0.5,
+        color: '#FF0000',
+        size: 5 + Math.random() * 5,
+      });
+    }
+
+    this.config.onPlayerHit(this.lives);
+
+    if (this.lives <= 0) {
+      this.config.onGameOver();
+      this.stop();
+    }
+  }
+
+  private defeatBoss() {
+    this.score += 500;
+    this.config.onScoreUpdate(this.score);
+
+    // Victory particles
+    for (let i = 0; i < 50; i++) {
+      this.particles.push({
+        x: this.boss!.x + this.boss!.width / 2,
+        y: this.boss!.y + this.boss!.height / 2,
+        velocityX: (Math.random() - 0.5) * 400,
+        velocityY: (Math.random() - 0.5) * 400,
+        life: 1,
+        maxLife: 1,
+        color: ['#FFD700', '#FF6600', '#FF0000', '#00FF00'][Math.floor(Math.random() * 4)],
+        size: 5 + Math.random() * 10,
+      });
+    }
+
+    this.boss = null;
+
+    setTimeout(() => {
+      this.currentBossIndex++;
+      if (this.currentBossIndex >= PLANT_BOSSES.length) {
+        this.config.onAllBossesDefeated();
+      } else {
+        this.config.onBossDefeated(this.currentBossIndex - 1, PLANT_BOSSES.length);
+        this.loadBoss(this.currentBossIndex);
+      }
+    }, 1500);
+  }
+
+  private render() {
+    // Clear canvas
+    this.ctx.fillStyle = '#1a1a2e';
+    this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+
+    // Draw background pattern
+    this.drawBackground();
+
+    // Draw ground
+    this.ctx.fillStyle = '#2d5016';
+    this.ctx.fillRect(0, this.GROUND_Y, this.canvas.width, this.canvas.height - this.GROUND_Y);
+    
+    // Ground grass
+    this.ctx.fillStyle = '#3d7020';
+    this.ctx.fillRect(0, this.GROUND_Y, this.canvas.width, 10);
+
+    // Draw particles (behind characters)
+    this.renderParticles();
+
+    // Draw boss
+    this.renderBoss();
+
+    // Draw player
+    this.renderPlayer();
+
+    // Draw projectiles
+    this.renderProjectiles();
+
+    // Draw UI
+    this.renderUI();
+  }
+
+  private drawBackground() {
+    // Gradient sky
+    const gradient = this.ctx.createLinearGradient(0, 0, 0, this.GROUND_Y);
+    gradient.addColorStop(0, '#16213e');
+    gradient.addColorStop(0.5, '#1a1a2e');
+    gradient.addColorStop(1, '#0f3460');
+    this.ctx.fillStyle = gradient;
+    this.ctx.fillRect(0, 0, this.canvas.width, this.GROUND_Y);
+
+    // Stars
+    this.ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+    for (let i = 0; i < 50; i++) {
+      const x = (i * 137) % this.canvas.width;
+      const y = (i * 89) % (this.GROUND_Y - 50);
+      const size = (i % 3) + 1;
+      this.ctx.fillRect(x, y, size, size);
+    }
+  }
+
+  private renderPlayer() {
+    this.ctx.save();
+
+    // Invulnerability flash
+    if (this.player.isInvulnerable && Math.floor(this.player.invulnerabilityTimer * 10) % 2 === 0) {
+      this.ctx.globalAlpha = 0.5;
+    }
+
+    // Draw player sprite or character image
+    if (this.images['player']) {
+      this.ctx.translate(this.player.x + this.player.width / 2, this.player.y);
+      if (this.player.direction === 'left') {
+        this.ctx.scale(-1, 1);
+      }
+      this.ctx.drawImage(this.images['player'], -this.player.width / 2, 0, this.player.width, this.player.height);
+    } else {
+      // Fallback rectangle player
+      this.ctx.fillStyle = '#4CAF50';
+      this.ctx.fillRect(this.player.x, this.player.y, this.player.width, this.player.height);
+
+      // Eyes
+      this.ctx.fillStyle = 'white';
+      const eyeX = this.player.direction === 'right' ? this.player.x + 30 : this.player.x + 10;
+      this.ctx.fillRect(eyeX, this.player.y + 15, 10, 10);
+      this.ctx.fillStyle = 'black';
+      this.ctx.fillRect(eyeX + 3, this.player.y + 18, 4, 4);
+
+      // Shooting arm effect
+      if (this.player.isShooting) {
+        this.ctx.fillStyle = '#FFD700';
+        const armX = this.player.direction === 'right' ? this.player.x + this.player.width : this.player.x - 10;
+        this.ctx.fillRect(armX, this.player.y + 25, 15, 10);
+      }
+    }
+
+    this.ctx.restore();
+  }
+
+  private renderBoss() {
+    if (!this.boss) return;
+
+    this.ctx.save();
+
+    // Hit flash
+    if (this.boss.hitFlash > 0) {
+      this.ctx.filter = 'brightness(2)';
+    }
+
+    // Attacking animation (shake)
+    let offsetX = 0;
+    let offsetY = 0;
+    if (this.boss.isAttacking) {
+      offsetX = (Math.random() - 0.5) * 10;
+      offsetY = (Math.random() - 0.5) * 10;
+    }
+
+    const bossConfig = PLANT_BOSSES[this.currentBossIndex];
+    if (this.images[bossConfig.imageKey]) {
+      this.ctx.drawImage(
+        this.images[bossConfig.imageKey],
+        this.boss.x + offsetX,
+        this.boss.y + offsetY,
+        this.boss.width,
+        this.boss.height
+      );
+    } else {
+      // Fallback colored rectangle
+      const colors = ['#CD853F', '#9932CC', '#FF6600'];
+      this.ctx.fillStyle = colors[this.currentBossIndex % 3];
+      this.ctx.fillRect(
+        this.boss.x + offsetX,
+        this.boss.y + offsetY,
+        this.boss.width,
+        this.boss.height
+      );
+
+      // Boss eyes
+      this.ctx.fillStyle = 'white';
+      this.ctx.fillRect(this.boss.x + 30 + offsetX, this.boss.y + 40 + offsetY, 30, 30);
+      this.ctx.fillRect(this.boss.x + 80 + offsetX, this.boss.y + 40 + offsetY, 30, 30);
+      this.ctx.fillStyle = 'red';
+      this.ctx.fillRect(this.boss.x + 40 + offsetX, this.boss.y + 50 + offsetY, 15, 15);
+      this.ctx.fillRect(this.boss.x + 90 + offsetX, this.boss.y + 50 + offsetY, 15, 15);
+    }
+
+    this.ctx.restore();
+  }
+
+  private renderProjectiles() {
+    for (const proj of this.projectiles) {
+      if (!proj.active) continue;
+
+      if (proj.isPlayerProjectile) {
+        // Player projectile
+        if (this.images['projectile']) {
+          this.ctx.drawImage(this.images['projectile'], proj.x, proj.y, proj.width, proj.height);
+        } else {
+          this.ctx.fillStyle = '#00BFFF';
+          this.ctx.beginPath();
+          this.ctx.arc(proj.x + proj.width / 2, proj.y + proj.height / 2, proj.width / 2, 0, Math.PI * 2);
+          this.ctx.fill();
+
+          // Glow effect
+          this.ctx.shadowColor = '#00BFFF';
+          this.ctx.shadowBlur = 10;
+          this.ctx.beginPath();
+          this.ctx.arc(proj.x + proj.width / 2, proj.y + proj.height / 2, proj.width / 3, 0, Math.PI * 2);
+          this.ctx.fill();
+          this.ctx.shadowBlur = 0;
+        }
+      } else {
+        // Enemy projectile
+        this.ctx.fillStyle = '#FF4444';
+        this.ctx.beginPath();
+        this.ctx.arc(proj.x + proj.width / 2, proj.y + proj.height / 2, proj.width / 2, 0, Math.PI * 2);
+        this.ctx.fill();
+      }
+    }
+  }
+
+  private renderParticles() {
+    for (const particle of this.particles) {
+      const alpha = particle.life / particle.maxLife;
+      this.ctx.globalAlpha = alpha;
+      this.ctx.fillStyle = particle.color;
+      this.ctx.beginPath();
+      this.ctx.arc(particle.x, particle.y, particle.size, 0, Math.PI * 2);
+      this.ctx.fill();
+    }
+    this.ctx.globalAlpha = 1;
+  }
+
+  private renderUI() {
+    // Boss health bar background
+    if (this.boss) {
+      const barWidth = 400;
+      const barHeight = 25;
+      const barX = (this.canvas.width - barWidth) / 2;
+      const barY = 20;
+
+      // Background
+      this.ctx.fillStyle = '#333';
+      this.ctx.fillRect(barX - 2, barY - 2, barWidth + 4, barHeight + 4);
+
+      // Health bar
+      const healthPercent = this.boss.health / this.boss.maxHealth;
+      const healthColor = healthPercent > 0.5 ? '#4CAF50' : healthPercent > 0.25 ? '#FFC107' : '#F44336';
+      this.ctx.fillStyle = healthColor;
+      this.ctx.fillRect(barX, barY, barWidth * healthPercent, barHeight);
+
+      // Boss name
+      const bossConfig = PLANT_BOSSES[this.currentBossIndex];
+      this.ctx.fillStyle = 'white';
+      this.ctx.font = 'bold 16px Arial';
+      this.ctx.textAlign = 'center';
+      this.ctx.fillText(bossConfig.name, this.canvas.width / 2, barY + barHeight + 20);
+
+      // Phase indicator
+      this.ctx.font = '12px Arial';
+      this.ctx.fillText(`Phase ${this.boss.currentPhase + 1}/${bossConfig.phases.length}`, this.canvas.width / 2, barY + barHeight + 38);
+    }
+
+    // Lives display
+    this.ctx.fillStyle = 'white';
+    this.ctx.font = 'bold 20px Arial';
+    this.ctx.textAlign = 'left';
+    this.ctx.fillText(`Lives: ${'❤️'.repeat(this.lives)}`, 20, 30);
+
+    // Score
+    this.ctx.textAlign = 'right';
+    this.ctx.fillText(`Score: ${this.score}`, this.canvas.width - 20, 30);
+
+    // Controls hint
+    this.ctx.font = '12px Arial';
+    this.ctx.textAlign = 'center';
+    this.ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+    this.ctx.fillText('Arrow keys to move, X/Z/Ctrl to shoot', this.canvas.width / 2, this.canvas.height - 10);
+  }
+
+  setTouchControls(controls: { left: boolean; right: boolean; jump: boolean; shoot: boolean }) {
+    this.touchControls = controls;
+  }
+
+  getCurrentBossIndex(): number {
+    return this.currentBossIndex;
+  }
+
+  getScore(): number {
+    return this.score;
+  }
+
+  getLives(): number {
+    return this.lives;
+  }
+}
