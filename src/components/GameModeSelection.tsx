@@ -90,12 +90,6 @@ export const GameModeSelection = ({ onSelectMode, onBack }: GameModeSelectionPro
               </div>
             </button>
           </div>
-
-          <button 
-            onClick={onBack}
-            className="game-button text-base md:text-lg px-6 py-3 hover:scale-105 transition-transform shadow-lg bg-white/20 hover:bg-white/30 border border-white/40">
-            ← Back to Characters
-          </button>
         </div>
       </div>
     </div>
