@@ -141,6 +141,11 @@ interface GoopyBoss {
   transformTimer: number;
   transformScale: number;
   enraged: boolean;
+  // Death animation state
+  isDying: boolean;
+  deathTimer: number;
+  deathRotation: number;
+  deathScale: number;
 }
 
 interface Particle {
@@ -152,6 +157,19 @@ interface Particle {
   maxLife: number;
   color: string;
   size: number;
+  isStar?: boolean;
+  rotation?: number;
+  rotationSpeed?: number;
+}
+
+interface KnockoutState {
+  active: boolean;
+  timer: number;
+  phase: 'slowmo' | 'slam' | 'hold' | 'done';
+  textScale: number;
+  textY: number;
+  shakeIntensity: number;
+  particles: Particle[];
 }
 
 export class MultiplayerBossRushEngine {
@@ -176,6 +194,15 @@ export class MultiplayerBossRushEngine {
   private score = 0;
   private gameStarted = false;
   private miniGoopyImage: HTMLImageElement | null = null;
+  private knockout: KnockoutState = {
+    active: false,
+    timer: 0,
+    phase: 'slowmo',
+    textScale: 0,
+    textY: -200,
+    shakeIntensity: 0,
+    particles: [],
+  };
 
   // Constants
   private readonly GRAVITY = 1500;
@@ -263,6 +290,10 @@ export class MultiplayerBossRushEngine {
       transformTimer: 0,
       transformScale: 1,
       enraged: false,
+      isDying: false,
+      deathTimer: 0,
+      deathRotation: 0,
+      deathScale: 1,
     };
   }
 
@@ -330,6 +361,15 @@ export class MultiplayerBossRushEngine {
     this.particles = [];
     this.miniGoopies = [];
     this.gameStarted = false;
+    this.knockout = {
+      active: false,
+      timer: 0,
+      phase: 'slowmo',
+      textScale: 0,
+      textY: -200,
+      shakeIntensity: 0,
+      particles: [],
+    };
     this.config.onBossHealthUpdate(this.boss.health, this.boss.maxHealth);
     
     // Load mini goopy image
@@ -367,6 +407,20 @@ export class MultiplayerBossRushEngine {
   }
 
   private update(deltaTime: number) {
+    // Handle knockout sequence
+    if (this.knockout.active) {
+      this.updateKnockout(deltaTime);
+      this.updateParticles(deltaTime);
+      return;
+    }
+    
+    // Handle boss death animation
+    if (this.boss.isDying) {
+      this.updateDeathAnimation(deltaTime);
+      this.updateParticles(deltaTime);
+      return;
+    }
+    
     this.handleInput(deltaTime);
     this.updatePlayer(this.player1, deltaTime);
     this.updatePlayer(this.player2, deltaTime);
@@ -1053,10 +1107,12 @@ export class MultiplayerBossRushEngine {
   }
 
   private checkGameState() {
-    // Victory
-    if (this.boss.health <= 0) {
-      this.config.onVictory();
-      this.stop();
+    // If knockout is active, don't check anything else
+    if (this.knockout.active) return;
+    
+    // Victory - start death animation instead of immediately ending
+    if (this.boss.health <= 0 && !this.boss.isDying) {
+      this.startBossDeathAnimation();
       return;
     }
 
@@ -1067,12 +1123,202 @@ export class MultiplayerBossRushEngine {
     }
   }
 
+  private startBossDeathAnimation() {
+    this.boss.isDying = true;
+    this.boss.deathTimer = 0;
+    this.boss.deathRotation = 0;
+    this.boss.deathScale = 1;
+    
+    // Play death sound
+    this.playSound(400, 0.3, 'sine');
+    this.playSound(300, 0.4, 'sine');
+  }
+
+  private spawnStarParticles(x: number, y: number, count: number) {
+    const colors = ['#FFD700', '#FF6B6B', '#4ECDC4', '#45B7D1', '#96E6A1', '#FF9F43', '#EE5A24', '#A55EEA'];
+    
+    for (let i = 0; i < count; i++) {
+      const angle = (Math.PI * 2 / count) * i + Math.random() * 0.5;
+      const speed = 200 + Math.random() * 400;
+      
+      this.particles.push({
+        x,
+        y,
+        velocityX: Math.cos(angle) * speed,
+        velocityY: Math.sin(angle) * speed - 150,
+        life: 1.5 + Math.random() * 1,
+        maxLife: 1.5 + Math.random() * 1,
+        color: colors[Math.floor(Math.random() * colors.length)],
+        size: 8 + Math.random() * 12,
+        isStar: true,
+        rotation: Math.random() * Math.PI * 2,
+        rotationSpeed: (Math.random() - 0.5) * 10,
+      });
+    }
+  }
+
+  private startKnockout() {
+    this.knockout = {
+      active: true,
+      timer: 0,
+      phase: 'slowmo',
+      textScale: 0,
+      textY: -200,
+      shakeIntensity: 0,
+      particles: [],
+    };
+    
+    // Spawn knockout celebration particles
+    const colors = ['#FFD700', '#FFA500', '#FF6347', '#FFFF00'];
+    for (let i = 0; i < 50; i++) {
+      this.knockout.particles.push({
+        x: Math.random() * this.canvas.width,
+        y: -50 - Math.random() * 200,
+        velocityX: (Math.random() - 0.5) * 100,
+        velocityY: 100 + Math.random() * 200,
+        life: 3,
+        maxLife: 3,
+        color: colors[Math.floor(Math.random() * colors.length)],
+        size: 4 + Math.random() * 8,
+        isStar: Math.random() > 0.5,
+        rotation: Math.random() * Math.PI * 2,
+        rotationSpeed: (Math.random() - 0.5) * 5,
+      });
+    }
+  }
+
+  private updateDeathAnimation(deltaTime: number) {
+    if (!this.boss.isDying) return;
+    
+    this.boss.deathTimer += deltaTime;
+    
+    const spinDuration = 1.5;
+    const shrinkDuration = 0.8;
+    const explodeDuration = 0.3;
+    const totalDeathTime = spinDuration + shrinkDuration + explodeDuration;
+    
+    if (this.boss.deathTimer < spinDuration) {
+      // Phase 1: Spinning rapidly with dizzy expression
+      const spinProgress = this.boss.deathTimer / spinDuration;
+      this.boss.deathRotation += deltaTime * (5 + spinProgress * 25); // Accelerating spin
+      
+      // Wobble scale for dizzy effect
+      this.boss.scaleX = 1 + Math.sin(this.boss.deathTimer * 20) * 0.1;
+      this.boss.scaleY = 1 + Math.cos(this.boss.deathTimer * 20) * 0.1;
+      
+    } else if (this.boss.deathTimer < spinDuration + shrinkDuration) {
+      // Phase 2: Shrinking while still spinning
+      const shrinkProgress = (this.boss.deathTimer - spinDuration) / shrinkDuration;
+      this.boss.deathRotation += deltaTime * 30;
+      this.boss.deathScale = 1 - shrinkProgress * 0.8;
+      this.boss.scaleX = this.boss.deathScale;
+      this.boss.scaleY = this.boss.deathScale;
+      
+      // Rise up slightly
+      this.boss.y -= deltaTime * 50;
+      
+    } else if (this.boss.deathTimer < totalDeathTime) {
+      // Phase 3: Explosion
+      if (this.boss.deathScale > 0.1) {
+        this.boss.deathScale = 0;
+        this.boss.scaleX = 0;
+        this.boss.scaleY = 0;
+        
+        // Big star explosion
+        this.spawnStarParticles(
+          this.boss.x + this.boss.width / 2,
+          this.boss.y + this.boss.height / 2,
+          40
+        );
+        
+        // Play explosion sound
+        this.playSound(150, 0.5, 'sawtooth');
+        this.playSound(100, 0.6, 'sine');
+      }
+      
+    } else {
+      // Start knockout sequence
+      this.startKnockout();
+    }
+  }
+
+  private updateKnockout(deltaTime: number) {
+    if (!this.knockout.active) return;
+    
+    this.knockout.timer += deltaTime;
+    
+    // Update knockout particles
+    for (const p of this.knockout.particles) {
+      p.x += p.velocityX * deltaTime;
+      p.y += p.velocityY * deltaTime;
+      p.velocityY += 50 * deltaTime; // Light gravity
+      p.life -= deltaTime;
+      if (p.rotation !== undefined && p.rotationSpeed !== undefined) {
+        p.rotation += p.rotationSpeed * deltaTime;
+      }
+    }
+    this.knockout.particles = this.knockout.particles.filter(p => p.life > 0);
+    
+    switch (this.knockout.phase) {
+      case 'slowmo':
+        // Brief slow-mo moment (0.3 seconds)
+        if (this.knockout.timer > 0.3) {
+          this.knockout.phase = 'slam';
+          this.knockout.timer = 0;
+        }
+        break;
+        
+      case 'slam':
+        // Text slams down (0.4 seconds)
+        const slamProgress = Math.min(this.knockout.timer / 0.4, 1);
+        // Elastic easing for slam effect
+        const elastic = slamProgress < 1 
+          ? 1 - Math.pow(2, -10 * slamProgress) * Math.cos((slamProgress * 10 - 0.75) * (2 * Math.PI) / 3)
+          : 1;
+        
+        this.knockout.textY = -200 + elastic * (this.canvas.height / 2 + 200);
+        this.knockout.textScale = elastic * 1.2;
+        
+        if (slamProgress >= 1) {
+          this.knockout.shakeIntensity = 20;
+          this.knockout.phase = 'hold';
+          this.knockout.timer = 0;
+          
+          // Play slam sound
+          this.playSound(80, 0.3, 'sine');
+          this.playSound(60, 0.4, 'triangle');
+        }
+        break;
+        
+      case 'hold':
+        // Screen shake decreases
+        this.knockout.shakeIntensity = Math.max(0, this.knockout.shakeIntensity - deltaTime * 40);
+        this.knockout.textScale = 1 + Math.sin(this.knockout.timer * 3) * 0.05;
+        
+        // Hold for 2 seconds then trigger victory
+        if (this.knockout.timer > 2) {
+          this.knockout.phase = 'done';
+          this.config.onVictory();
+          this.stop();
+        }
+        break;
+    }
+  }
+
   private rectIntersect(a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }): boolean {
     return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
   }
 
   private render() {
     const ctx = this.ctx;
+
+    // Apply screen shake for knockout
+    ctx.save();
+    if (this.knockout.shakeIntensity > 0) {
+      const shakeX = (Math.random() - 0.5) * this.knockout.shakeIntensity;
+      const shakeY = (Math.random() - 0.5) * this.knockout.shakeIntensity;
+      ctx.translate(shakeX, shakeY);
+    }
 
     // Background gradient
     const gradient = ctx.createLinearGradient(0, 0, 0, this.canvas.height);
@@ -1087,18 +1333,13 @@ export class MultiplayerBossRushEngine {
     ctx.fillStyle = '#3d5a4e';
     ctx.fillRect(0, this.GROUND_Y, this.canvas.width, 5);
 
-    // Particles (behind entities)
-    for (const p of this.particles) {
-      ctx.globalAlpha = p.life / p.maxLife;
-      ctx.fillStyle = p.color;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
+    // Particles (behind entities) - render stars specially
+    this.renderParticles();
 
-    // Boss
-    this.renderBoss();
+    // Boss (only if not fully dead)
+    if (this.boss.deathScale > 0) {
+      this.renderBoss();
+    }
 
     // Players
     this.renderPlayer(this.player1, '#FFD700');
@@ -1124,6 +1365,138 @@ export class MultiplayerBossRushEngine {
 
     // UI
     this.renderUI();
+    
+    ctx.restore();
+
+    // Render knockout on top of everything (outside screen shake)
+    if (this.knockout.active) {
+      this.renderKnockout();
+    }
+  }
+
+  private renderParticles() {
+    const ctx = this.ctx;
+    
+    for (const p of this.particles) {
+      ctx.save();
+      ctx.globalAlpha = p.life / p.maxLife;
+      
+      if (p.isStar) {
+        // Render as a star
+        ctx.translate(p.x, p.y);
+        if (p.rotation !== undefined) {
+          ctx.rotate(p.rotation);
+        }
+        ctx.fillStyle = p.color;
+        this.drawStar(ctx, 0, 0, 5, p.size, p.size / 2);
+      } else {
+        // Regular circle particle
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      
+      ctx.restore();
+    }
+  }
+
+  private drawStar(ctx: CanvasRenderingContext2D, cx: number, cy: number, spikes: number, outerRadius: number, innerRadius: number) {
+    let rot = Math.PI / 2 * 3;
+    let x = cx;
+    let y = cy;
+    const step = Math.PI / spikes;
+
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - outerRadius);
+    
+    for (let i = 0; i < spikes; i++) {
+      x = cx + Math.cos(rot) * outerRadius;
+      y = cy + Math.sin(rot) * outerRadius;
+      ctx.lineTo(x, y);
+      rot += step;
+
+      x = cx + Math.cos(rot) * innerRadius;
+      y = cy + Math.sin(rot) * innerRadius;
+      ctx.lineTo(x, y);
+      rot += step;
+    }
+    
+    ctx.lineTo(cx, cy - outerRadius);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  private renderKnockout() {
+    const ctx = this.ctx;
+    
+    // Semi-transparent overlay during slowmo
+    if (this.knockout.phase === 'slowmo') {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    }
+    
+    // Render knockout particles
+    for (const p of this.knockout.particles) {
+      ctx.save();
+      ctx.globalAlpha = p.life / p.maxLife;
+      ctx.translate(p.x, p.y);
+      if (p.rotation !== undefined) {
+        ctx.rotate(p.rotation);
+      }
+      ctx.fillStyle = p.color;
+      
+      if (p.isStar) {
+        this.drawStar(ctx, 0, 0, 5, p.size, p.size / 2);
+      } else {
+        ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size);
+      }
+      ctx.restore();
+    }
+    
+    // Draw KNOCKOUT text
+    if (this.knockout.phase !== 'slowmo') {
+      ctx.save();
+      
+      const centerX = this.canvas.width / 2;
+      const textY = this.knockout.textY;
+      
+      // Text shadow/glow
+      ctx.shadowColor = '#FF6B00';
+      ctx.shadowBlur = 30;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 5;
+      
+      // Main text
+      ctx.font = `bold ${72 * this.knockout.textScale}px Impact, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      
+      // Gold gradient
+      const textGradient = ctx.createLinearGradient(centerX - 200, textY - 40, centerX + 200, textY + 40);
+      textGradient.addColorStop(0, '#FFD700');
+      textGradient.addColorStop(0.3, '#FFEF5C');
+      textGradient.addColorStop(0.5, '#FFFFFF');
+      textGradient.addColorStop(0.7, '#FFEF5C');
+      textGradient.addColorStop(1, '#FFD700');
+      
+      // Stroke
+      ctx.strokeStyle = '#8B4513';
+      ctx.lineWidth = 8 * this.knockout.textScale;
+      ctx.strokeText('A KNOCKOUT!', centerX, textY);
+      
+      // Fill with gradient
+      ctx.fillStyle = textGradient;
+      ctx.fillText('A KNOCKOUT!', centerX, textY);
+      
+      // Inner highlight
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+      ctx.font = `bold ${72 * this.knockout.textScale}px Impact, sans-serif`;
+      ctx.fillText('A KNOCKOUT!', centerX, textY - 2);
+      
+      ctx.restore();
+    }
   }
 
   private renderBoss() {
@@ -1132,16 +1505,22 @@ export class MultiplayerBossRushEngine {
 
     ctx.save();
     
-    // Apply squash/stretch transformation
+    // Apply squash/stretch and death animation transformation
     const centerX = boss.x + boss.width / 2;
-    const bottomY = boss.y + boss.height;
+    const centerY = boss.y + boss.height / 2;
     
-    ctx.translate(centerX, bottomY);
+    ctx.translate(centerX, centerY);
+    
+    // Death rotation
+    if (boss.isDying) {
+      ctx.rotate(boss.deathRotation);
+    }
+    
     ctx.scale(boss.scaleX, boss.scaleY);
-    ctx.translate(-centerX, -bottomY);
+    ctx.translate(-centerX, -centerY);
 
     // Hit flash
-    if (boss.hitFlash > 0) {
+    if (boss.hitFlash > 0 && !boss.isDying) {
       ctx.globalAlpha = 0.5 + Math.sin(performance.now() * 0.05) * 0.5;
     }
 
@@ -1176,26 +1555,65 @@ export class MultiplayerBossRushEngine {
       );
       ctx.fill();
 
-      // Face
-      ctx.fillStyle = 'white';
-      ctx.beginPath();
-      ctx.ellipse(boss.x + boss.width * 0.35, boss.y + boss.height * 0.4, 15, 18, 0, 0, Math.PI * 2);
-      ctx.ellipse(boss.x + boss.width * 0.65, boss.y + boss.height * 0.4, 15, 18, 0, 0, Math.PI * 2);
-      ctx.fill();
+      // Face - show dizzy expression during death
+      if (boss.isDying) {
+        // Dizzy spiral eyes
+        ctx.strokeStyle = 'white';
+        ctx.lineWidth = 3;
+        
+        // Left spiral eye
+        ctx.beginPath();
+        for (let i = 0; i < 3; i++) {
+          const angle = i * Math.PI * 0.7 + performance.now() * 0.01;
+          const radius = 5 + i * 4;
+          ctx.arc(boss.x + boss.width * 0.35, boss.y + boss.height * 0.4, radius, angle, angle + Math.PI);
+        }
+        ctx.stroke();
+        
+        // Right spiral eye
+        ctx.beginPath();
+        for (let i = 0; i < 3; i++) {
+          const angle = -i * Math.PI * 0.7 - performance.now() * 0.01;
+          const radius = 5 + i * 4;
+          ctx.arc(boss.x + boss.width * 0.65, boss.y + boss.height * 0.4, radius, angle, angle + Math.PI);
+        }
+        ctx.stroke();
+        
+        // Wavy dizzy mouth
+        ctx.strokeStyle = '#2a5080';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        const mouthY = boss.y + boss.height * 0.6;
+        const mouthStartX = boss.x + boss.width * 0.35;
+        ctx.moveTo(mouthStartX, mouthY);
+        for (let i = 0; i <= 10; i++) {
+          const x = mouthStartX + (i / 10) * boss.width * 0.3;
+          const y = mouthY + Math.sin(i * 1.5 + performance.now() * 0.01) * 5;
+          ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      } else {
+        // Normal face
+        ctx.fillStyle = 'white';
+        ctx.beginPath();
+        ctx.ellipse(boss.x + boss.width * 0.35, boss.y + boss.height * 0.4, 15, 18, 0, 0, Math.PI * 2);
+        ctx.ellipse(boss.x + boss.width * 0.65, boss.y + boss.height * 0.4, 15, 18, 0, 0, Math.PI * 2);
+        ctx.fill();
 
-      // Pupils
-      ctx.fillStyle = 'black';
-      ctx.beginPath();
-      ctx.ellipse(boss.x + boss.width * 0.35, boss.y + boss.height * 0.42, 8, 10, 0, 0, Math.PI * 2);
-      ctx.ellipse(boss.x + boss.width * 0.65, boss.y + boss.height * 0.42, 8, 10, 0, 0, Math.PI * 2);
-      ctx.fill();
+        // Pupils
+        ctx.fillStyle = 'black';
+        ctx.beginPath();
+        ctx.ellipse(boss.x + boss.width * 0.35, boss.y + boss.height * 0.42, 8, 10, 0, 0, Math.PI * 2);
+        ctx.ellipse(boss.x + boss.width * 0.65, boss.y + boss.height * 0.42, 8, 10, 0, 0, Math.PI * 2);
+        ctx.fill();
 
-      // Smile
-      ctx.strokeStyle = '#2a5080';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(boss.x + boss.width / 2, boss.y + boss.height * 0.55, 25, 0.1, Math.PI - 0.1);
-      ctx.stroke();
+        // Smile
+        ctx.strokeStyle = '#2a5080';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(boss.x + boss.width / 2, boss.y + boss.height * 0.55, 25, 0.1, Math.PI - 0.1);
+        ctx.stroke();
+      }
 
       // Nose
       ctx.fillStyle = '#c44';
@@ -1205,6 +1623,9 @@ export class MultiplayerBossRushEngine {
     }
 
     ctx.restore();
+
+    // Don't render fist punch or name during death
+    if (boss.isDying) return;
 
     // Render fist punch
     this.renderFistPunch();
