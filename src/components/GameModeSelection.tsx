@@ -1,6 +1,6 @@
 import landingBackground from '@/assets/landing-background.png';
 
-export type GameMode = 'classic' | 'zombie' | 'candy-run' | 'boss-rush' | 'multiplayer-fighter' | 'multiplayer-boss-rush';
+export type GameMode = 'classic' | 'zombie' | 'candy-run' | 'boss-rush' | 'multiplayer-fighter' | 'multiplayer-boss-rush' | 'cagney-boss-rush';
 
 interface GameModeSelectionProps {
   onSelectMode: (mode: GameMode) => void;
@@ -82,11 +82,21 @@ export const GameModeSelection = ({ onSelectMode, onBack }: GameModeSelectionPro
 
             <button 
               onClick={() => onSelectMode('multiplayer-boss-rush')}
-              className="game-button text-xl px-8 py-12 hover:scale-105 transition-all shadow-lg bg-gradient-to-r from-blue-500 to-cyan-400 flex flex-col items-center gap-4 md:col-span-3">
+              className="game-button text-xl px-8 py-12 hover:scale-105 transition-all shadow-lg bg-gradient-to-r from-blue-500 to-cyan-400 flex flex-col items-center gap-4">
               <span className="text-6xl">🫧</span>
               <div>
-                <p className="text-2xl font-bold">Co-op Boss Rush</p>
+                <p className="text-2xl font-bold">Co-op Goopy</p>
                 <p className="text-sm text-white/80 mt-2">Team up vs Goopy Le Grande!</p>
+              </div>
+            </button>
+
+            <button 
+              onClick={() => onSelectMode('cagney-boss-rush')}
+              className="game-button text-xl px-8 py-12 hover:scale-105 transition-all shadow-lg bg-gradient-to-r from-pink-500 to-red-400 flex flex-col items-center gap-4">
+              <span className="text-6xl">🌸</span>
+              <div>
+                <p className="text-2xl font-bold">Co-op Cagney</p>
+                <p className="text-sm text-white/80 mt-2">Team up vs Cagney Carnation!</p>
               </div>
             </button>
           </div>

@@ -86,7 +86,7 @@ export const HomeScreen = ({ onStartGame }: HomeScreenProps) => {
         {/* Quick stats or info */}
         <div className="mt-16 flex gap-8 text-center">
           <div className="text-white/60">
-            <p className="text-2xl font-bold text-white">6</p>
+            <p className="text-2xl font-bold text-white">7</p>
             <p className="text-sm">Game Modes</p>
           </div>
           <div className="w-px bg-white/20" />
