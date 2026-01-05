@@ -32,68 +32,82 @@ export const CharacterSelection = ({ onSelectCharacter }: CharacterSelectionProp
   }
 
   return (
-    <div 
-      className="min-h-screen w-full overflow-y-auto bg-cover bg-center"
+    <div
+      className="fixed inset-0 w-full overflow-hidden bg-cover bg-center"
       style={{ backgroundImage: `url(${landingBackground})` }}
     >
       <div className="absolute inset-0 bg-background/80 backdrop-blur-sm pointer-events-none" />
-      
-      <div className="relative z-10 min-h-screen flex items-center justify-center p-4 py-8 sm:py-12">
-        <Card className="w-full max-w-5xl bg-card/95 backdrop-blur-md p-4 sm:p-6 md:p-8">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-4 sm:mb-6">
-            <div className="flex-1">
-              <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold bg-gradient-to-r from-primary to-primary/60 bg-clip-text text-transparent mb-2">
-                Choose Your Character
-              </h1>
-              <p className="text-sm sm:text-base text-muted-foreground">
-                Select your hero for the adventure
-              </p>
-            </div>
-            <AddCharacterDialog onCharacterAdded={() => refetch()} />
-          </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 md:gap-6 mb-6">
-            {characters?.map((character) => (
-              <div
-                key={character.id}
-                onClick={() => handleCharacterClick(character)}
-                className={`
-                  relative cursor-pointer rounded-xl p-3 sm:p-4 md:p-6 transition-all duration-300
-                  ${selectedCharacter?.id === character.id 
-                    ? 'bg-primary/20 ring-2 sm:ring-4 ring-primary scale-105' 
-                    : 'bg-card hover:bg-accent hover:scale-105'
-                  }
-                `}
-              >
-                <div className="aspect-square mb-2 sm:mb-3 md:mb-4 flex items-center justify-center">
-                  <img 
-                    src={character.image_url} 
-                    alt={character.name}
-                    className="w-full h-full object-contain"
-                  />
-                </div>
-                <h3 className="text-center font-bold text-sm sm:text-base md:text-lg truncate">
-                  {character.name}
-                </h3>
-                {character.is_default && (
-                  <span className="absolute top-1 sm:top-2 right-1 sm:right-2 bg-primary text-primary-foreground text-[10px] sm:text-xs px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-full">
-                    Default
-                  </span>
-                )}
+      <main className="relative z-10 h-full w-full flex items-center justify-center p-3 sm:p-4">
+        <Card className="w-full max-w-6xl bg-card/95 backdrop-blur-md">
+          <div className="flex flex-col h-[calc(100vh-1.5rem)] sm:h-[calc(100vh-2rem)]">
+            <header className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 sm:p-6 border-b border-border/50">
+              <div className="min-w-0">
+                <h1 className="text-2xl sm:text-3xl font-bold bg-gradient-to-r from-primary to-primary/60 bg-clip-text text-transparent">
+                  Select Fighter
+                </h1>
+                <p className="text-sm text-muted-foreground">
+                  Pick your character, then confirm
+                </p>
               </div>
-            ))}
-          </div>
+              <AddCharacterDialog onCharacterAdded={() => refetch()} />
+            </header>
 
-          <Button
-            onClick={handleContinue}
-            disabled={!selectedCharacter}
-            className="w-full text-base sm:text-lg py-4 sm:py-6"
-            size="lg"
-          >
-            Continue with {selectedCharacter?.name || 'Character'}
-          </Button>
+            <section className="flex-1 min-h-0 p-4 sm:p-6">
+              <div className="h-full rounded-2xl bg-background/40 border border-border/50 p-3 sm:p-4">
+                <div className="h-full overflow-y-auto pr-1">
+                  <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2 sm:gap-3">
+                    {characters?.map((character) => (
+                      <button
+                        key={character.id}
+                        type="button"
+                        onClick={() => handleCharacterClick(character)}
+                        className={
+                          "group relative rounded-xl p-2 sm:p-3 transition-all duration-200 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary " +
+                          (selectedCharacter?.id === character.id
+                            ? "bg-primary/20 ring-2 ring-primary"
+                            : "bg-card hover:bg-accent")
+                        }
+                        aria-pressed={selectedCharacter?.id === character.id}
+                      >
+                        <div className="aspect-square mb-2 flex items-center justify-center rounded-lg bg-background/40 overflow-hidden">
+                          <img
+                            src={character.image_url}
+                            alt={character.name}
+                            loading="lazy"
+                            className="w-full h-full object-contain"
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="font-bold text-xs sm:text-sm truncate">
+                            {character.name}
+                          </h3>
+                          {character.is_default && (
+                            <span className="shrink-0 rounded-full bg-primary text-primary-foreground text-[10px] px-2 py-0.5">
+                              Default
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <footer className="p-4 sm:p-6 border-t border-border/50 bg-card/60">
+              <Button
+                onClick={handleContinue}
+                disabled={!selectedCharacter}
+                className="w-full text-base sm:text-lg py-4 sm:py-6"
+                size="lg"
+              >
+                Confirm {selectedCharacter?.name || 'Selection'}
+              </Button>
+            </footer>
+          </div>
         </Card>
-      </div>
+      </main>
     </div>
   );
 };
