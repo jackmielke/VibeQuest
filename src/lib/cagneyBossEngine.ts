@@ -1050,18 +1050,11 @@ export class CagneyBossEngine {
       ctx.translate(shakeX, shakeY);
     }
 
-    // Background - garden/flower field theme
-    const gradient = ctx.createLinearGradient(0, 0, 0, this.canvas.height);
-    gradient.addColorStop(0, '#87CEEB');
-    gradient.addColorStop(0.5, '#98D8C8');
-    gradient.addColorStop(1, '#2E8B57');
-    ctx.fillStyle = gradient;
+    // Simple open field background
+    ctx.fillStyle = '#87CEEB'; // Sky blue
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
 
-    // Decorative background flowers
-    this.renderBackgroundFlowers();
-
-    // Ground
+    // Simple ground - flat green field
     ctx.fillStyle = '#228B22';
     ctx.fillRect(0, this.GROUND_Y, this.canvas.width, this.canvas.height - this.GROUND_Y);
     ctx.fillStyle = '#32CD32';
