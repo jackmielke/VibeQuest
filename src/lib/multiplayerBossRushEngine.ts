@@ -56,6 +56,7 @@ export interface MultiplayerBossRushConfig {
   onGameOver: () => void;
   onVictory: () => void;
   onBossHealthUpdate: (health: number, maxHealth: number) => void;
+  onSfx?: (sfxName: 'punchWindup' | 'punchHit' | 'squashLand' | 'playerHit') => void;
   difficulty?: Difficulty;
 }
 
@@ -569,6 +570,7 @@ export class MultiplayerBossRushEngine {
         this.boss.isSquashing = true;
         this.boss.squashTimer = 0.3;
         this.playBounceSound();
+        this.config.onSfx?.('squashLand');
 
         // Impact particles
         for (let i = 0; i < 10; i++) {
@@ -610,6 +612,7 @@ export class MultiplayerBossRushEngine {
     punch.windupTimer = 0.5; // Wind up time to give warning
     punch.direction = targetPlayer.x < this.boss.x + this.boss.width / 2 ? 'left' : 'right';
     this.playSound(200, 0.2, 'sawtooth'); // Warning sound
+    this.config.onSfx?.('punchWindup');
   }
 
   private updateFistPunch(deltaTime: number) {
@@ -733,6 +736,7 @@ export class MultiplayerBossRushEngine {
         
         const playerHitbox = this.getPlayerHitbox(player);
         if (this.rectIntersect(playerHitbox, this.boss.fistPunch)) {
+          this.config.onSfx?.('punchHit');
           this.playerHit(player);
         }
       };
@@ -765,6 +769,7 @@ export class MultiplayerBossRushEngine {
     player.isInvulnerable = true;
     player.invulnerabilityTimer = 2;
     this.config.onPlayerHit(player.id, player.lives);
+    this.config.onSfx?.('playerHit');
     this.playSound(200, 0.3, 'sawtooth');
 
     // Knockback
