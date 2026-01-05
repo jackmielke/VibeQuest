@@ -1,11 +1,62 @@
 // Multiplayer Boss Rush Engine - Co-op boss fight with Goopy Le Grande
 
+export type Difficulty = 'easy' | 'medium' | 'hard';
+
+export interface DifficultySettings {
+  bossMaxHealth: number;
+  bossJumpForce: number;
+  bossJumpCooldownBase: number;
+  bossPunchCooldownBase: number;
+  bossDamageMultiplier: number;
+  bossSpeedMultiplier: number;
+  playerLives: number;
+  playerDamage: number;
+  scoreMultiplier: number;
+}
+
+const DIFFICULTY_SETTINGS: Record<Difficulty, DifficultySettings> = {
+  easy: {
+    bossMaxHealth: 200,
+    bossJumpForce: -700,
+    bossJumpCooldownBase: 2.5,
+    bossPunchCooldownBase: 4,
+    bossDamageMultiplier: 0.7,
+    bossSpeedMultiplier: 0.7,
+    playerLives: 5,
+    playerDamage: 8,
+    scoreMultiplier: 0.5,
+  },
+  medium: {
+    bossMaxHealth: 300,
+    bossJumpForce: -900,
+    bossJumpCooldownBase: 2,
+    bossPunchCooldownBase: 3,
+    bossDamageMultiplier: 1,
+    bossSpeedMultiplier: 1,
+    playerLives: 3,
+    playerDamage: 5,
+    scoreMultiplier: 1,
+  },
+  hard: {
+    bossMaxHealth: 450,
+    bossJumpForce: -1100,
+    bossJumpCooldownBase: 1.2,
+    bossPunchCooldownBase: 1.8,
+    bossDamageMultiplier: 1.5,
+    bossSpeedMultiplier: 1.4,
+    playerLives: 2,
+    playerDamage: 3,
+    scoreMultiplier: 2,
+  },
+};
+
 export interface MultiplayerBossRushConfig {
   onScoreUpdate: (score: number) => void;
   onPlayerHit: (player: 1 | 2, livesRemaining: number) => void;
   onGameOver: () => void;
   onVictory: () => void;
   onBossHealthUpdate: (health: number, maxHealth: number) => void;
+  difficulty?: Difficulty;
 }
 
 interface Projectile {
@@ -87,6 +138,8 @@ export class MultiplayerBossRushEngine {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private config: MultiplayerBossRushConfig;
+  private difficulty: Difficulty;
+  private difficultySettings: DifficultySettings;
   private animationId: number | null = null;
   private keys: { [key: string]: boolean } = {};
   private images: { [key: string]: HTMLImageElement } = {};
@@ -109,19 +162,24 @@ export class MultiplayerBossRushEngine {
   private readonly SHOOT_COOLDOWN = 0.18;
   private readonly PROJECTILE_SPEED = 550;
   private readonly GROUND_Y = 450;
-  private readonly BOSS_JUMP_FORCE = -900;
-  private readonly BOSS_MAX_HEALTH = 300;
 
   constructor(canvas: HTMLCanvasElement, config: MultiplayerBossRushConfig) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
     this.config = config;
+    this.difficulty = config.difficulty || 'medium';
+    this.difficultySettings = DIFFICULTY_SETTINGS[this.difficulty];
 
     this.player1 = this.createPlayer(1, 100);
     this.player2 = this.createPlayer(2, 200);
     this.boss = this.createBoss();
     this.setupEventListeners();
     this.initAudio();
+  }
+
+  setDifficulty(difficulty: Difficulty) {
+    this.difficulty = difficulty;
+    this.difficultySettings = DIFFICULTY_SETTINGS[difficulty];
   }
 
   private createPlayer(id: 1 | 2, startX: number): Player {
@@ -139,7 +197,7 @@ export class MultiplayerBossRushEngine {
       shootCooldown: 0,
       isInvulnerable: false,
       invulnerabilityTimer: 0,
-      lives: 3,
+      lives: this.difficultySettings.playerLives,
       isDead: false,
     };
   }
@@ -152,15 +210,15 @@ export class MultiplayerBossRushEngine {
       y: this.GROUND_Y - height,
       width,
       height,
-      health: this.BOSS_MAX_HEALTH,
-      maxHealth: this.BOSS_MAX_HEALTH,
+      health: this.difficultySettings.bossMaxHealth,
+      maxHealth: this.difficultySettings.bossMaxHealth,
       velocityX: 0,
       velocityY: 0,
       isJumping: false,
       isSquashing: false,
       squashTimer: 0,
       targetX: this.canvas.width / 2,
-      jumpCooldown: 2,
+      jumpCooldown: this.difficultySettings.bossJumpCooldownBase,
       hitFlash: 0,
       phase: 1,
       scaleX: 1,
@@ -176,7 +234,7 @@ export class MultiplayerBossRushEngine {
         windupTimer: 0,
         isWindingUp: false,
       },
-      punchCooldown: 3,
+      punchCooldown: this.difficultySettings.bossPunchCooldownBase,
     };
   }
 
@@ -475,13 +533,14 @@ export class MultiplayerBossRushEngine {
 
         // Jump towards target
         const dx = this.boss.targetX - this.boss.x;
-        const jumpSpeed = 200 + this.boss.phase * 100; // Faster in later phases
+        const baseJumpSpeed = 200 * this.difficultySettings.bossSpeedMultiplier;
+        const jumpSpeed = baseJumpSpeed + this.boss.phase * 80;
         this.boss.velocityX = Math.sign(dx) * Math.min(Math.abs(dx) * 2, jumpSpeed);
-        this.boss.velocityY = this.BOSS_JUMP_FORCE - this.boss.phase * 100;
+        this.boss.velocityY = this.difficultySettings.bossJumpForce - this.boss.phase * 80;
         this.boss.isJumping = true;
         
-        // Cooldown based on phase
-        this.boss.jumpCooldown = 2 - this.boss.phase * 0.4;
+        // Cooldown based on phase and difficulty
+        this.boss.jumpCooldown = this.difficultySettings.bossJumpCooldownBase - this.boss.phase * 0.3;
       }
     }
 
@@ -573,7 +632,7 @@ export class MultiplayerBossRushEngine {
         }
         
         this.playSound(150, 0.3, 'square'); // Punch sound
-        this.boss.punchCooldown = 2.5 - this.boss.phase * 0.5; // Faster in later phases
+        this.boss.punchCooldown = this.difficultySettings.bossPunchCooldownBase - this.boss.phase * 0.4; // Faster in later phases
       }
     }
     
@@ -629,9 +688,9 @@ export class MultiplayerBossRushEngine {
 
       if (this.rectIntersect(p, this.boss)) {
         p.active = false;
-        this.boss.health -= 5;
+        this.boss.health -= this.difficultySettings.playerDamage;
         this.boss.hitFlash = 0.1;
-        this.score += 10;
+        this.score += Math.floor(10 * this.difficultySettings.scoreMultiplier);
         this.config.onScoreUpdate(this.score);
         this.config.onBossHealthUpdate(this.boss.health, this.boss.maxHealth);
         this.playSound(300, 0.15, 'triangle');
