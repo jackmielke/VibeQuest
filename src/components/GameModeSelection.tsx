@@ -1,6 +1,6 @@
 import landingBackground from '@/assets/landing-background.png';
 
-export type GameMode = 'classic' | 'zombie' | 'candy-run' | 'boss-rush';
+export type GameMode = 'classic' | 'zombie' | 'candy-run' | 'boss-rush' | 'multiplayer-fighter';
 
 interface GameModeSelectionProps {
   onSelectMode: (mode: GameMode) => void;
@@ -67,6 +67,16 @@ export const GameModeSelection = ({ onSelectMode, onBack }: GameModeSelectionPro
               <div>
                 <p className="text-2xl font-bold">Boss Rush</p>
                 <p className="text-sm text-white/80 mt-2">Defeat the Root Pack!</p>
+              </div>
+            </button>
+
+            <button 
+              onClick={() => onSelectMode('multiplayer-fighter')}
+              className="game-button text-xl px-8 py-12 hover:scale-105 transition-all shadow-lg bg-gradient-to-r from-cyan-500 to-orange-500 flex flex-col items-center gap-4 md:col-span-3">
+              <span className="text-6xl">⚔️</span>
+              <div>
+                <p className="text-2xl font-bold">2P Fighter</p>
+                <p className="text-sm text-white/80 mt-2">Local multiplayer battle!</p>
               </div>
             </button>
           </div>
