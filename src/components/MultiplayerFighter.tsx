@@ -108,19 +108,40 @@ export const MultiplayerFighter = ({ player1Character, player2Character, onBack 
             ⚔️ Fighter Arena ⚔️
           </h1>
           <p className="text-xl text-white/80 mb-2">Best of 3 rounds!</p>
-          <div className="flex gap-8 mb-8">
+          <div className="flex gap-8 mb-6">
             <div className="text-center">
               <img src={player1Character.image_url} alt={player1Character.name} className="w-24 h-24 object-contain mx-auto mb-2" />
               <p className="text-cyan-400 font-bold">{player1Character.name}</p>
-              <p className="text-white/60 text-sm">WASD + Space</p>
             </div>
             <div className="text-4xl text-white self-center">VS</div>
             <div className="text-center">
               <img src={player2Character.image_url} alt={player2Character.name} className="w-24 h-24 object-contain mx-auto mb-2" />
               <p className="text-orange-400 font-bold">{player2Character.name}</p>
-              <p className="text-white/60 text-sm">Arrows + Enter</p>
             </div>
           </div>
+          
+          {/* Controls guide */}
+          <div className="grid grid-cols-2 gap-6 mb-6 text-sm">
+            <div className="bg-cyan-500/20 border border-cyan-400/50 rounded-lg p-4">
+              <p className="text-cyan-400 font-bold mb-2 text-center">Player 1 Controls</p>
+              <div className="text-white/80 space-y-1">
+                <p>🎮 <span className="text-white">WASD</span> - Move & Jump</p>
+                <p>💥 <span className="text-white">Space</span> - Shoot (hold to charge)</p>
+                <p>⚡ <span className="text-white">Shift</span> - Dash Attack</p>
+                <p>🛡️ <span className="text-white">Q</span> - Shield</p>
+              </div>
+            </div>
+            <div className="bg-orange-500/20 border border-orange-400/50 rounded-lg p-4">
+              <p className="text-orange-400 font-bold mb-2 text-center">Player 2 Controls</p>
+              <div className="text-white/80 space-y-1">
+                <p>🎮 <span className="text-white">Arrows</span> - Move & Jump</p>
+                <p>💥 <span className="text-white">Enter</span> - Shoot (hold to charge)</p>
+                <p>⚡ <span className="text-white">R-Shift</span> - Dash Attack</p>
+                <p>🛡️ <span className="text-white">/</span> - Shield</p>
+              </div>
+            </div>
+          </div>
+
           <button
             onClick={handleStart}
             className="px-12 py-4 bg-gradient-to-r from-cyan-500 to-orange-500 text-white text-2xl font-bold rounded-xl hover:scale-105 transition-transform shadow-lg"
