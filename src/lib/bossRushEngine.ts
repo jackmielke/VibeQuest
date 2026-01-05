@@ -357,6 +357,14 @@ export class BossRushEngine {
     this.start();
   }
 
+  // Load a specific boss by index (for "Next Boss" button)
+  loadNextBoss(bossIndex: number) {
+    this.currentBossIndex = bossIndex;
+    this.loadBoss(bossIndex);
+    this.projectiles = [];
+    this.particles = [];
+  }
+
   private gameLoop(currentTime: number) {
     const deltaTime = Math.min((currentTime - this.lastTime) / 1000, 0.05);
     this.lastTime = currentTime;
