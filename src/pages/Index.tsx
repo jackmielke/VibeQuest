@@ -30,6 +30,8 @@ const Index = () => {
 
   // Go back one step
   const goBack = useCallback(() => {
+    const isCoopMode = selectedMode?.startsWith('multiplayer') || selectedMode === 'cagney-boss-rush';
+
     switch (currentScreen) {
       case 'mode-select':
         setCurrentScreen('home');
@@ -46,7 +48,7 @@ const Index = () => {
         setCurrentScreen('character-select');
         break;
       case 'game':
-        if (selectedMode?.startsWith('multiplayer')) {
+        if (isCoopMode) {
           setCurrentScreen('multiplayer-character-select');
           setMultiplayerPlayers(null);
         } else {
@@ -60,7 +62,9 @@ const Index = () => {
 
   // Change character (go to character select but keep mode)
   const changeCharacter = useCallback(() => {
-    if (selectedMode?.startsWith('multiplayer')) {
+    const isCoopMode = selectedMode?.startsWith('multiplayer') || selectedMode === 'cagney-boss-rush';
+
+    if (isCoopMode) {
       setCurrentScreen('multiplayer-character-select');
       setMultiplayerPlayers(null);
     } else {
@@ -77,7 +81,9 @@ const Index = () => {
   // Handle mode selection
   const handleModeSelect = useCallback((mode: GameMode) => {
     setSelectedMode(mode);
-    if (mode.startsWith('multiplayer')) {
+
+    const isCoopMode = mode.startsWith('multiplayer') || mode === 'cagney-boss-rush';
+    if (isCoopMode) {
       setCurrentScreen('multiplayer-character-select');
     } else {
       setCurrentScreen('character-select');
