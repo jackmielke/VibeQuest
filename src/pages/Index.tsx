@@ -3,11 +3,42 @@ import { CharacterSelection } from '@/components/CharacterSelection';
 import { GameModeSelection, GameMode } from '@/components/GameModeSelection';
 import { Game } from '@/components/Game';
 import { BossRushGame } from '@/components/BossRushGame';
+import { MultiplayerCharacterSelect } from '@/components/MultiplayerCharacterSelect';
+import { MultiplayerFighter } from '@/components/MultiplayerFighter';
 import { Character } from '@/hooks/useCharacters';
 
 const Index = () => {
   const [selectedCharacter, setSelectedCharacter] = useState<Character | null>(null);
   const [selectedMode, setSelectedMode] = useState<GameMode | null>(null);
+  const [multiplayerPlayers, setMultiplayerPlayers] = useState<{ player1: Character; player2: Character } | null>(null);
+
+  // Multiplayer character selection
+  if (selectedMode === 'multiplayer-fighter' && !multiplayerPlayers) {
+    return (
+      <MultiplayerCharacterSelect
+        onStartGame={(player1, player2) => setMultiplayerPlayers({ player1, player2 })}
+        onBack={() => {
+          setSelectedMode(null);
+          setSelectedCharacter(null);
+        }}
+      />
+    );
+  }
+
+  // Multiplayer fighter game
+  if (selectedMode === 'multiplayer-fighter' && multiplayerPlayers) {
+    return (
+      <MultiplayerFighter
+        player1Character={multiplayerPlayers.player1}
+        player2Character={multiplayerPlayers.player2}
+        onBack={() => {
+          setMultiplayerPlayers(null);
+          setSelectedMode(null);
+          setSelectedCharacter(null);
+        }}
+      />
+    );
+  }
 
   if (!selectedCharacter) {
     return <CharacterSelection onSelectCharacter={setSelectedCharacter} />;
