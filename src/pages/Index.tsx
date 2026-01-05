@@ -7,6 +7,7 @@ import { BossRushGame } from '@/components/BossRushGame';
 import { MultiplayerCharacterSelect } from '@/components/MultiplayerCharacterSelect';
 import { MultiplayerFighter } from '@/components/MultiplayerFighter';
 import { MultiplayerBossRush } from '@/components/MultiplayerBossRush';
+import { CagneyBossRush } from '@/components/CagneyBossRush';
 import { GameLobby } from '@/components/GameLobby';
 import { FloatingNav } from '@/components/FloatingNav';
 import { Character } from '@/hooks/useCharacters';
@@ -207,9 +208,28 @@ const Index = () => {
             onHome={goHome}
             showCharacterButton={true}
             onChangeCharacter={changeCharacter}
-            currentScreen="Co-op Boss Rush"
+            currentScreen="Co-op Goopy"
           />
           <MultiplayerBossRush
+            player1Character={multiplayerPlayers.player1}
+            player2Character={multiplayerPlayers.player2}
+            onBack={goBack}
+          />
+        </>
+      );
+    }
+
+    // Cagney Carnation Boss Rush (Co-op)
+    if (selectedMode === 'cagney-boss-rush' && multiplayerPlayers) {
+      return (
+        <>
+          <FloatingNav 
+            onHome={goHome}
+            showCharacterButton={true}
+            onChangeCharacter={changeCharacter}
+            currentScreen="Co-op Cagney"
+          />
+          <CagneyBossRush
             player1Character={multiplayerPlayers.player1}
             player2Character={multiplayerPlayers.player2}
             onBack={goBack}
