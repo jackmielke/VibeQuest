@@ -7,10 +7,11 @@ import { BossRushGame } from '@/components/BossRushGame';
 import { MultiplayerCharacterSelect } from '@/components/MultiplayerCharacterSelect';
 import { MultiplayerFighter } from '@/components/MultiplayerFighter';
 import { MultiplayerBossRush } from '@/components/MultiplayerBossRush';
+import { GameLobby } from '@/components/GameLobby';
 import { FloatingNav } from '@/components/FloatingNav';
 import { Character } from '@/hooks/useCharacters';
 
-type Screen = 'home' | 'mode-select' | 'character-select' | 'multiplayer-character-select' | 'game';
+type Screen = 'home' | 'mode-select' | 'character-select' | 'multiplayer-character-select' | 'lobby' | 'game';
 
 const Index = () => {
   const [currentScreen, setCurrentScreen] = useState<Screen>('home');
@@ -40,12 +41,15 @@ const Index = () => {
         setCurrentScreen('mode-select');
         setSelectedMode(null);
         break;
+      case 'lobby':
+        setCurrentScreen('character-select');
+        break;
       case 'game':
         if (selectedMode?.startsWith('multiplayer')) {
           setCurrentScreen('multiplayer-character-select');
           setMultiplayerPlayers(null);
         } else {
-          setCurrentScreen('character-select');
+          setCurrentScreen('lobby');
         }
         break;
       default:
@@ -64,6 +68,11 @@ const Index = () => {
     }
   }, [selectedMode]);
 
+  // Start actual game from lobby
+  const startGameFromLobby = useCallback(() => {
+    setCurrentScreen('game');
+  }, []);
+
   // Handle mode selection
   const handleModeSelect = useCallback((mode: GameMode) => {
     setSelectedMode(mode);
@@ -74,10 +83,10 @@ const Index = () => {
     }
   }, []);
 
-  // Handle character selection (for single player modes)
+  // Handle character selection (for single player modes) - now goes to lobby
   const handleCharacterSelect = useCallback((character: Character) => {
     setSelectedCharacter(character);
-    setCurrentScreen('game');
+    setCurrentScreen('lobby');
   }, []);
 
   // Handle multiplayer character selection
@@ -92,6 +101,7 @@ const Index = () => {
       case 'mode-select': return 'Game Modes';
       case 'character-select': return 'Characters';
       case 'multiplayer-character-select': return 'Select Players';
+      case 'lobby': return 'Lobby';
       case 'game': return selectedMode?.replace('-', ' ').toUpperCase() || 'Playing';
       default: return undefined;
     }
@@ -134,6 +144,19 @@ const Index = () => {
           onSelectCharacter={handleCharacterSelect} 
         />
       </>
+    );
+  }
+
+  // LOBBY (after character select, before game)
+  if (currentScreen === 'lobby' && selectedCharacter && selectedMode) {
+    return (
+      <GameLobby
+        selectedCharacter={selectedCharacter}
+        selectedMode={selectedMode}
+        onStartGame={startGameFromLobby}
+        onBack={goBack}
+        onChangeCharacter={changeCharacter}
+      />
     );
   }
 
