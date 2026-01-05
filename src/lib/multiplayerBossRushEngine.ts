@@ -558,11 +558,11 @@ export class MultiplayerBossRushEngine {
     if (!this.boss.isJumping && !this.boss.isSquashing && !this.boss.fistPunch.active && !this.boss.fistPunch.isWindingUp) {
       // Try to attack if cooldown is ready
       if (this.boss.punchCooldown <= 0) {
-        if (this.boss.enraged) {
-          // Phase II: Shoot mini Goopy instead of fist punch
+        if (this.boss.phase >= 2) {
+          // Phase 2+: Shoot mini Goopy instead of fist punch
           this.shootMiniGoopy();
         } else {
-          // Phase I: Normal fist punch
+          // Phase 1: Normal fist punch
           const nearbyPlayer = this.findNearbyPlayer();
           if (nearbyPlayer) {
             this.startFistPunch(nearbyPlayer);
