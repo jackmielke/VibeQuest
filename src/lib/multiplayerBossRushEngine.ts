@@ -72,6 +72,19 @@ interface Projectile {
   active: boolean;
 }
 
+interface MiniGoopy {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  velocityX: number;
+  velocityY: number;
+  active: boolean;
+  fuseTimer: number;
+  isExploding: boolean;
+  explosionTimer: number;
+}
+
 interface Player {
   id: 1 | 2;
   x: number;
@@ -159,8 +172,10 @@ export class MultiplayerBossRushEngine {
   private boss: GoopyBoss;
   private projectiles: Projectile[] = [];
   private particles: Particle[] = [];
+  private miniGoopies: MiniGoopy[] = [];
   private score = 0;
   private gameStarted = false;
+  private miniGoopyImage: HTMLImageElement | null = null;
 
   // Constants
   private readonly GRAVITY = 1500;
@@ -313,8 +328,13 @@ export class MultiplayerBossRushEngine {
     this.score = 0;
     this.projectiles = [];
     this.particles = [];
+    this.miniGoopies = [];
     this.gameStarted = false;
     this.config.onBossHealthUpdate(this.boss.health, this.boss.maxHealth);
+    
+    // Load mini goopy image
+    this.miniGoopyImage = new Image();
+    this.miniGoopyImage.src = '/src/assets/mini-goopy.png';
   }
 
   start() {
@@ -352,6 +372,7 @@ export class MultiplayerBossRushEngine {
     this.updatePlayer(this.player2, deltaTime);
     this.updateBoss(deltaTime);
     this.updateProjectiles(deltaTime);
+    this.updateMiniGoopies(deltaTime);
     this.updateParticles(deltaTime);
     this.checkCollisions();
     this.checkGameState();
@@ -533,13 +554,19 @@ export class MultiplayerBossRushEngine {
     this.boss.jumpCooldown -= deltaTime;
     this.boss.punchCooldown -= deltaTime;
 
-    // Decide to punch or jump
+    // Decide to punch/shoot or jump
     if (!this.boss.isJumping && !this.boss.isSquashing && !this.boss.fistPunch.active && !this.boss.fistPunch.isWindingUp) {
-      // Try to punch if cooldown is ready and a player is nearby
+      // Try to attack if cooldown is ready
       if (this.boss.punchCooldown <= 0) {
-        const nearbyPlayer = this.findNearbyPlayer();
-        if (nearbyPlayer) {
-          this.startFistPunch(nearbyPlayer);
+        if (this.boss.enraged) {
+          // Phase II: Shoot mini Goopy instead of fist punch
+          this.shootMiniGoopy();
+        } else {
+          // Phase I: Normal fist punch
+          const nearbyPlayer = this.findNearbyPlayer();
+          if (nearbyPlayer) {
+            this.startFistPunch(nearbyPlayer);
+          }
         }
       }
       
@@ -805,6 +832,118 @@ export class MultiplayerBossRushEngine {
     this.projectiles = this.projectiles.filter(p => p.active);
   }
 
+  private shootMiniGoopy() {
+    // Shoot mini Goopy at a random player
+    const targets: Player[] = [];
+    if (!this.player1.isDead) targets.push(this.player1);
+    if (!this.player2.isDead) targets.push(this.player2);
+    
+    if (targets.length === 0) return;
+    
+    const target = targets[Math.floor(Math.random() * targets.length)];
+    const direction = target.x < this.boss.x + this.boss.width / 2 ? -1 : 1;
+    
+    this.miniGoopies.push({
+      x: this.boss.x + this.boss.width / 2 - 25,
+      y: this.boss.y + this.boss.height / 2 - 25,
+      width: 50,
+      height: 50,
+      velocityX: direction * 250,
+      velocityY: -100,
+      active: true,
+      fuseTimer: 1.2, // Explodes after 1.2 seconds
+      isExploding: false,
+      explosionTimer: 0.4,
+    });
+    
+    // Cooldown for next attack
+    this.boss.punchCooldown = this.difficultySettings.bossPunchCooldownBase * 0.5;
+    this.playSound(250, 0.2, 'sine');
+  }
+
+  private updateMiniGoopies(deltaTime: number) {
+    for (const mg of this.miniGoopies) {
+      if (!mg.active) continue;
+      
+      if (mg.isExploding) {
+        // Handle explosion
+        mg.explosionTimer -= deltaTime;
+        if (mg.explosionTimer <= 0) {
+          mg.active = false;
+        }
+      } else {
+        // Move the mini goopy
+        mg.x += mg.velocityX * deltaTime;
+        mg.y += mg.velocityY * deltaTime;
+        mg.velocityY += 400 * deltaTime; // Gravity
+        
+        // Bounce off ground
+        if (mg.y + mg.height >= this.GROUND_Y) {
+          mg.y = this.GROUND_Y - mg.height;
+          mg.velocityY = -Math.abs(mg.velocityY) * 0.5;
+          mg.velocityX *= 0.8;
+        }
+        
+        // Screen bounds
+        if (mg.x < 0) {
+          mg.x = 0;
+          mg.velocityX *= -0.5;
+        }
+        if (mg.x + mg.width > this.canvas.width) {
+          mg.x = this.canvas.width - mg.width;
+          mg.velocityX *= -0.5;
+        }
+        
+        // Count down fuse
+        mg.fuseTimer -= deltaTime;
+        if (mg.fuseTimer <= 0) {
+          // EXPLODE!
+          mg.isExploding = true;
+          mg.explosionTimer = 0.4;
+          this.playSound(120, 0.4, 'sawtooth');
+          
+          // Explosion particles
+          for (let i = 0; i < 20; i++) {
+            const angle = (i / 20) * Math.PI * 2;
+            this.particles.push({
+              x: mg.x + mg.width / 2,
+              y: mg.y + mg.height / 2,
+              velocityX: Math.cos(angle) * (150 + Math.random() * 100),
+              velocityY: Math.sin(angle) * (150 + Math.random() * 100),
+              life: 0.5,
+              maxLife: 0.5,
+              color: Math.random() > 0.5 ? '#FF4444' : '#FF8800',
+              size: 6 + Math.random() * 6,
+            });
+          }
+          
+          // Check if explosion hits players
+          const explosionRadius = 80;
+          const explosionCenterX = mg.x + mg.width / 2;
+          const explosionCenterY = mg.y + mg.height / 2;
+          
+          const checkExplosionHit = (player: Player) => {
+            if (player.isDead || player.isInvulnerable) return;
+            const playerCenterX = player.x + player.width / 2;
+            const playerCenterY = player.y + player.height / 2;
+            const dist = Math.sqrt(
+              Math.pow(playerCenterX - explosionCenterX, 2) +
+              Math.pow(playerCenterY - explosionCenterY, 2)
+            );
+            if (dist < explosionRadius) {
+              this.playerHit(player);
+            }
+          };
+          
+          checkExplosionHit(this.player1);
+          checkExplosionHit(this.player2);
+        }
+      }
+    }
+    
+    this.miniGoopies = this.miniGoopies.filter(mg => mg.active);
+  }
+
   private updateParticles(deltaTime: number) {
     for (const p of this.particles) {
       p.x += p.velocityX * deltaTime;
@@ -979,6 +1118,9 @@ export class MultiplayerBossRushEngine {
         ctx.fill();
       }
     }
+
+    // Mini Goopies
+    this.renderMiniGoopies();
 
     // UI
     this.renderUI();
@@ -1171,6 +1313,106 @@ export class MultiplayerBossRushEngine {
         ctx.moveTo(lineStartX, fistY + 10 + i * 10);
         ctx.lineTo(lineStartX + (punch.direction === 'left' ? 30 : -30), fistY + 10 + i * 10);
         ctx.stroke();
+      }
+      
+      ctx.restore();
+    }
+  }
+
+  private renderMiniGoopies() {
+    const ctx = this.ctx;
+    
+    for (const mg of this.miniGoopies) {
+      if (!mg.active) continue;
+      
+      ctx.save();
+      
+      if (mg.isExploding) {
+        // Draw explosion
+        const progress = 1 - (mg.explosionTimer / 0.4);
+        const explosionSize = 80 + progress * 60;
+        
+        ctx.globalAlpha = 1 - progress;
+        
+        // Outer explosion ring
+        const gradient = ctx.createRadialGradient(
+          mg.x + mg.width / 2, mg.y + mg.height / 2, 0,
+          mg.x + mg.width / 2, mg.y + mg.height / 2, explosionSize
+        );
+        gradient.addColorStop(0, '#FFFF00');
+        gradient.addColorStop(0.3, '#FF8800');
+        gradient.addColorStop(0.6, '#FF4444');
+        gradient.addColorStop(1, 'rgba(255, 0, 0, 0)');
+        
+        ctx.fillStyle = gradient;
+        ctx.beginPath();
+        ctx.arc(mg.x + mg.width / 2, mg.y + mg.height / 2, explosionSize, 0, Math.PI * 2);
+        ctx.fill();
+        
+        // Inner flash
+        ctx.fillStyle = '#FFFFFF';
+        ctx.globalAlpha = (1 - progress) * 0.8;
+        ctx.beginPath();
+        ctx.arc(mg.x + mg.width / 2, mg.y + mg.height / 2, explosionSize * 0.3, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Draw mini Goopy (bouncing around before exploding)
+        const wobble = Math.sin(performance.now() * 0.02) * 3;
+        const fuseFlash = mg.fuseTimer < 0.5 ? (Math.sin(performance.now() * 0.03) > 0 ? 1 : 0.5) : 1;
+        
+        ctx.globalAlpha = fuseFlash;
+        
+        // Try to draw image first
+        if (this.miniGoopyImage && this.miniGoopyImage.complete) {
+          ctx.drawImage(
+            this.miniGoopyImage,
+            mg.x + wobble,
+            mg.y,
+            mg.width,
+            mg.height
+          );
+        } else {
+          // Fallback: draw blue slime circle
+          ctx.fillStyle = '#4A90D9';
+          ctx.beginPath();
+          ctx.ellipse(
+            mg.x + mg.width / 2 + wobble,
+            mg.y + mg.height / 2,
+            mg.width / 2,
+            mg.height / 2,
+            0, 0, Math.PI * 2
+          );
+          ctx.fill();
+          
+          // Face
+          ctx.fillStyle = 'white';
+          ctx.beginPath();
+          ctx.arc(mg.x + mg.width * 0.35 + wobble, mg.y + mg.height * 0.4, 6, 0, Math.PI * 2);
+          ctx.arc(mg.x + mg.width * 0.65 + wobble, mg.y + mg.height * 0.4, 6, 0, Math.PI * 2);
+          ctx.fill();
+          
+          ctx.fillStyle = 'black';
+          ctx.beginPath();
+          ctx.arc(mg.x + mg.width * 0.35 + wobble, mg.y + mg.height * 0.42, 3, 0, Math.PI * 2);
+          ctx.arc(mg.x + mg.width * 0.65 + wobble, mg.y + mg.height * 0.42, 3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        
+        // Fuse warning glow when about to explode
+        if (mg.fuseTimer < 0.6) {
+          ctx.strokeStyle = '#FF4444';
+          ctx.lineWidth = 3;
+          ctx.globalAlpha = 0.5 + Math.sin(performance.now() * 0.02) * 0.3;
+          ctx.beginPath();
+          ctx.ellipse(
+            mg.x + mg.width / 2 + wobble,
+            mg.y + mg.height / 2,
+            mg.width / 2 + 5,
+            mg.height / 2 + 5,
+            0, 0, Math.PI * 2
+          );
+          ctx.stroke();
+        }
       }
       
       ctx.restore();
