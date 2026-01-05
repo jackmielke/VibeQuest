@@ -66,6 +66,14 @@ interface Boss {
   isAttacking: boolean;
   attackType: string;
   hitFlash: number;
+  // New animation properties
+  windupTimer: number;
+  isWindingUp: boolean;
+  chargeSpeed: number;
+  isCharging: boolean;
+  animationFrame: number;
+  scaleX: number;
+  scaleY: number;
 }
 
 interface Particle {
@@ -315,6 +323,14 @@ export class BossRushEngine {
       isAttacking: false,
       attackType: bossConfig.phases[0].attackPattern,
       hitFlash: 0,
+      // Animation properties
+      windupTimer: 0,
+      isWindingUp: false,
+      chargeSpeed: 0,
+      isCharging: false,
+      animationFrame: 0,
+      scaleX: 1,
+      scaleY: 1,
     };
 
     this.projectiles = [];
@@ -457,6 +473,9 @@ export class BossRushEngine {
 
     const bossConfig = PLANT_BOSSES[this.currentBossIndex];
     
+    // Update animation frame
+    this.boss.animationFrame += deltaTime * 5;
+    
     // Update phase based on health
     const healthPercent = this.boss.health / this.boss.maxHealth;
     for (let i = bossConfig.phases.length - 1; i >= 0; i--) {
@@ -464,6 +483,22 @@ export class BossRushEngine {
         if (this.boss.currentPhase !== i) {
           this.boss.currentPhase = i;
           this.boss.attackType = bossConfig.phases[i].attackPattern;
+          // Phase change animation - squash and stretch
+          this.boss.scaleX = 1.3;
+          this.boss.scaleY = 0.7;
+          // Add phase change particles
+          for (let j = 0; j < 20; j++) {
+            this.particles.push({
+              x: this.boss.x + this.boss.width / 2,
+              y: this.boss.y + this.boss.height / 2,
+              velocityX: (Math.random() - 0.5) * 300,
+              velocityY: (Math.random() - 0.5) * 300,
+              life: 0.8,
+              maxLife: 0.8,
+              color: ['#FF0000', '#FF6600', '#FFFF00'][Math.floor(Math.random() * 3)],
+              size: 8 + Math.random() * 8,
+            });
+          }
         }
         break;
       }
@@ -475,12 +510,61 @@ export class BossRushEngine {
     if (this.boss.hitFlash > 0) {
       this.boss.hitFlash -= deltaTime;
     }
+    
+    // Smooth scale back to normal
+    this.boss.scaleX += (1 - this.boss.scaleX) * deltaTime * 8;
+    this.boss.scaleY += (1 - this.boss.scaleY) * deltaTime * 8;
+
+    // Handle windup animation
+    if (this.boss.isWindingUp) {
+      this.boss.windupTimer -= deltaTime;
+      // Squash effect during windup
+      this.boss.scaleX = 1.2;
+      this.boss.scaleY = 0.8;
+      
+      if (this.boss.windupTimer <= 0) {
+        this.boss.isWindingUp = false;
+        this.executeActualAttack(currentPhase);
+      }
+      return; // Don't move during windup
+    }
+    
+    // Handle charging
+    if (this.boss.isCharging) {
+      const chargeDir = this.player.x < this.boss.x ? -1 : 1;
+      this.boss.x += chargeDir * this.boss.chargeSpeed * deltaTime;
+      this.boss.scaleX = 0.8;
+      this.boss.scaleY = 1.2;
+      
+      // Charge trail particles
+      if (Math.random() < 0.5) {
+        this.particles.push({
+          x: this.boss.x + (chargeDir > 0 ? 0 : this.boss.width),
+          y: this.boss.y + this.boss.height * 0.8,
+          velocityX: -chargeDir * 100,
+          velocityY: -50,
+          life: 0.3,
+          maxLife: 0.3,
+          color: '#FF6600',
+          size: 10 + Math.random() * 10,
+        });
+      }
+      
+      // Stop charging at edges
+      if (this.boss.x < 50 || this.boss.x + this.boss.width > this.canvas.width - 50) {
+        this.boss.isCharging = false;
+        this.boss.isAttacking = false;
+        this.boss.scaleX = 0.7;
+        this.boss.scaleY = 1.3;
+      }
+      return;
+    }
 
     // Boss AI based on attack pattern
     this.boss.attackTimer -= deltaTime;
 
     if (this.boss.attackTimer <= 0) {
-      this.executeBossAttack(currentPhase);
+      this.startBossAttack(currentPhase);
       this.boss.attackTimer = currentPhase.attackSpeed;
     }
 
@@ -496,6 +580,34 @@ export class BossRushEngine {
 
     // Keep boss grounded
     this.boss.y = this.GROUND_Y - this.boss.height;
+  }
+  
+  // Start attack with windup animation
+  private startBossAttack(phase: BossPhase) {
+    if (!this.boss) return;
+    
+    this.boss.isWindingUp = true;
+    this.boss.isAttacking = true;
+    
+    // Different windup times for different attacks
+    switch (phase.attackPattern) {
+      case 'charge':
+        this.boss.windupTimer = 0.5; // Longer windup for charge
+        break;
+      case 'ground_pound':
+        this.boss.windupTimer = 0.4;
+        break;
+      case 'projectile_barrage':
+        this.boss.windupTimer = 0.3;
+        break;
+      default:
+        this.boss.windupTimer = 0.25;
+    }
+  }
+  
+  // Execute the actual attack after windup
+  private executeActualAttack(phase: BossPhase) {
+    this.executeBossAttack(phase);
   }
 
   private executeBossAttack(phase: BossPhase) {
@@ -556,8 +668,33 @@ export class BossRushEngine {
         break;
 
       case 'charge':
-        // Boss charges toward player
-        this.boss.moveDirection = this.player.x < this.boss.x ? -1 : 1;
+        // Boss charges toward player with actual charging animation
+        this.boss.isCharging = true;
+        this.boss.chargeSpeed = 600; // Fast charge
+        this.boss.scaleX = 0.8;
+        this.boss.scaleY = 1.2;
+        
+        // Charge start particles
+        for (let i = 0; i < 15; i++) {
+          this.particles.push({
+            x: this.boss.x + this.boss.width / 2,
+            y: this.boss.y + this.boss.height,
+            velocityX: (Math.random() - 0.5) * 200,
+            velocityY: -100 - Math.random() * 100,
+            life: 0.5,
+            maxLife: 0.5,
+            color: '#FF4400',
+            size: 8 + Math.random() * 8,
+          });
+        }
+        
+        // Auto-stop charge after a duration
+        setTimeout(() => {
+          if (this.boss) {
+            this.boss.isCharging = false;
+            this.boss.isAttacking = false;
+          }
+        }, 800);
         break;
 
       case 'beam':
@@ -860,17 +997,53 @@ export class BossRushEngine {
     // Attacking animation (shake)
     let offsetX = 0;
     let offsetY = 0;
-    if (this.boss.isAttacking) {
+    if (this.boss.isAttacking && !this.boss.isWindingUp && !this.boss.isCharging) {
       offsetX = (Math.random() - 0.5) * 10;
       offsetY = (Math.random() - 0.5) * 10;
     }
+    
+    // Windup visual indicator
+    if (this.boss.isWindingUp) {
+      // Pulsing glow during windup
+      const pulse = Math.sin(this.boss.animationFrame * 10) * 0.3 + 0.7;
+      this.ctx.shadowColor = '#FF0000';
+      this.ctx.shadowBlur = 30 * pulse;
+      
+      // Warning particles
+      if (Math.random() < 0.3) {
+        this.particles.push({
+          x: this.boss.x + Math.random() * this.boss.width,
+          y: this.boss.y + this.boss.height,
+          velocityX: (Math.random() - 0.5) * 50,
+          velocityY: -100 - Math.random() * 50,
+          life: 0.3,
+          maxLife: 0.3,
+          color: '#FFFF00',
+          size: 5 + Math.random() * 5,
+        });
+      }
+    }
+    
+    // Charging visual
+    if (this.boss.isCharging) {
+      this.ctx.shadowColor = '#FF4400';
+      this.ctx.shadowBlur = 20;
+    }
 
     const bossConfig = PLANT_BOSSES[this.currentBossIndex];
+    const centerX = this.boss.x + this.boss.width / 2;
+    const centerY = this.boss.y + this.boss.height / 2;
+    
+    // Apply squash/stretch scaling
+    this.ctx.translate(centerX + offsetX, centerY + offsetY);
+    this.ctx.scale(this.boss.scaleX, this.boss.scaleY);
+    this.ctx.translate(-centerX, -centerY);
+    
     if (this.images[bossConfig.imageKey]) {
       this.ctx.drawImage(
         this.images[bossConfig.imageKey],
-        this.boss.x + offsetX,
-        this.boss.y + offsetY,
+        this.boss.x,
+        this.boss.y,
         this.boss.width,
         this.boss.height
       );
@@ -879,22 +1052,50 @@ export class BossRushEngine {
       const colors = ['#CD853F', '#9932CC', '#FF6600'];
       this.ctx.fillStyle = colors[this.currentBossIndex % 3];
       this.ctx.fillRect(
-        this.boss.x + offsetX,
-        this.boss.y + offsetY,
+        this.boss.x,
+        this.boss.y,
         this.boss.width,
         this.boss.height
       );
 
-      // Boss eyes
+      // Boss eyes - angry when attacking
       this.ctx.fillStyle = 'white';
-      this.ctx.fillRect(this.boss.x + 30 + offsetX, this.boss.y + 40 + offsetY, 30, 30);
-      this.ctx.fillRect(this.boss.x + 80 + offsetX, this.boss.y + 40 + offsetY, 30, 30);
-      this.ctx.fillStyle = 'red';
-      this.ctx.fillRect(this.boss.x + 40 + offsetX, this.boss.y + 50 + offsetY, 15, 15);
-      this.ctx.fillRect(this.boss.x + 90 + offsetX, this.boss.y + 50 + offsetY, 15, 15);
+      this.ctx.fillRect(this.boss.x + 30, this.boss.y + 40, 30, 30);
+      this.ctx.fillRect(this.boss.x + 80, this.boss.y + 40, 30, 30);
+      
+      // Eyes turn red when attacking
+      this.ctx.fillStyle = this.boss.isAttacking ? '#FF0000' : '#000000';
+      const eyeOffsetY = this.boss.isWindingUp ? -5 : 0; // Eyes look up during windup
+      this.ctx.fillRect(this.boss.x + 40, this.boss.y + 50 + eyeOffsetY, 15, 15);
+      this.ctx.fillRect(this.boss.x + 90, this.boss.y + 50 + eyeOffsetY, 15, 15);
+      
+      // Angry eyebrows when attacking
+      if (this.boss.isAttacking || this.boss.isWindingUp) {
+        this.ctx.fillStyle = '#000000';
+        this.ctx.save();
+        this.ctx.translate(this.boss.x + 45, this.boss.y + 35);
+        this.ctx.rotate(-0.3);
+        this.ctx.fillRect(0, 0, 25, 5);
+        this.ctx.restore();
+        
+        this.ctx.save();
+        this.ctx.translate(this.boss.x + 95, this.boss.y + 35);
+        this.ctx.rotate(0.3);
+        this.ctx.fillRect(-20, 0, 25, 5);
+        this.ctx.restore();
+      }
     }
 
     this.ctx.restore();
+    
+    // Draw attack type indicator
+    if (this.boss.isWindingUp) {
+      this.ctx.fillStyle = 'rgba(255, 0, 0, 0.8)';
+      this.ctx.font = 'bold 16px Arial';
+      this.ctx.textAlign = 'center';
+      const attackName = this.boss.attackType.replace('_', ' ').toUpperCase();
+      this.ctx.fillText(`⚠️ ${attackName}!`, this.boss.x + this.boss.width / 2, this.boss.y - 10);
+    }
   }
 
   private renderProjectiles() {
