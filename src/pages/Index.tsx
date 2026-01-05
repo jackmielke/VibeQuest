@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useState, useCallback } from 'react';
+import { HomeScreen } from '@/components/HomeScreen';
 import { CharacterSelection } from '@/components/CharacterSelection';
 import { GameModeSelection, GameMode } from '@/components/GameModeSelection';
 import { Game } from '@/components/Game';
@@ -6,92 +7,237 @@ import { BossRushGame } from '@/components/BossRushGame';
 import { MultiplayerCharacterSelect } from '@/components/MultiplayerCharacterSelect';
 import { MultiplayerFighter } from '@/components/MultiplayerFighter';
 import { MultiplayerBossRush } from '@/components/MultiplayerBossRush';
+import { FloatingNav } from '@/components/FloatingNav';
 import { Character } from '@/hooks/useCharacters';
 
+type Screen = 'home' | 'mode-select' | 'character-select' | 'multiplayer-character-select' | 'game';
+
 const Index = () => {
+  const [currentScreen, setCurrentScreen] = useState<Screen>('home');
   const [selectedCharacter, setSelectedCharacter] = useState<Character | null>(null);
   const [selectedMode, setSelectedMode] = useState<GameMode | null>(null);
   const [multiplayerPlayers, setMultiplayerPlayers] = useState<{ player1: Character; player2: Character } | null>(null);
 
-  // Multiplayer character selection (for fighter or co-op boss rush)
-  if ((selectedMode === 'multiplayer-fighter' || selectedMode === 'multiplayer-boss-rush') && !multiplayerPlayers) {
-    return (
-      <MultiplayerCharacterSelect
-        onStartGame={(player1, player2) => setMultiplayerPlayers({ player1, player2 })}
-        onBack={() => {
-          setSelectedMode(null);
-          setSelectedCharacter(null);
-        }}
-      />
-    );
-  }
+  // Reset everything and go home
+  const goHome = useCallback(() => {
+    setCurrentScreen('home');
+    setSelectedCharacter(null);
+    setSelectedMode(null);
+    setMultiplayerPlayers(null);
+  }, []);
 
-  // Multiplayer fighter game
-  if (selectedMode === 'multiplayer-fighter' && multiplayerPlayers) {
-    return (
-      <MultiplayerFighter
-        player1Character={multiplayerPlayers.player1}
-        player2Character={multiplayerPlayers.player2}
-        onBack={() => {
+  // Go back one step
+  const goBack = useCallback(() => {
+    switch (currentScreen) {
+      case 'mode-select':
+        setCurrentScreen('home');
+        break;
+      case 'character-select':
+        setCurrentScreen('mode-select');
+        setSelectedCharacter(null);
+        break;
+      case 'multiplayer-character-select':
+        setCurrentScreen('mode-select');
+        setSelectedMode(null);
+        break;
+      case 'game':
+        if (selectedMode?.startsWith('multiplayer')) {
+          setCurrentScreen('multiplayer-character-select');
           setMultiplayerPlayers(null);
-          setSelectedMode(null);
-          setSelectedCharacter(null);
-        }}
-      />
-    );
+        } else {
+          setCurrentScreen('character-select');
+        }
+        break;
+      default:
+        goHome();
+    }
+  }, [currentScreen, selectedMode, goHome]);
+
+  // Change character (go to character select but keep mode)
+  const changeCharacter = useCallback(() => {
+    if (selectedMode?.startsWith('multiplayer')) {
+      setCurrentScreen('multiplayer-character-select');
+      setMultiplayerPlayers(null);
+    } else {
+      setCurrentScreen('character-select');
+      setSelectedCharacter(null);
+    }
+  }, [selectedMode]);
+
+  // Handle mode selection
+  const handleModeSelect = useCallback((mode: GameMode) => {
+    setSelectedMode(mode);
+    if (mode.startsWith('multiplayer')) {
+      setCurrentScreen('multiplayer-character-select');
+    } else {
+      setCurrentScreen('character-select');
+    }
+  }, []);
+
+  // Handle character selection (for single player modes)
+  const handleCharacterSelect = useCallback((character: Character) => {
+    setSelectedCharacter(character);
+    setCurrentScreen('game');
+  }, []);
+
+  // Handle multiplayer character selection
+  const handleMultiplayerStart = useCallback((player1: Character, player2: Character) => {
+    setMultiplayerPlayers({ player1, player2 });
+    setCurrentScreen('game');
+  }, []);
+
+  // Get screen name for display
+  const getScreenName = () => {
+    switch (currentScreen) {
+      case 'mode-select': return 'Game Modes';
+      case 'character-select': return 'Characters';
+      case 'multiplayer-character-select': return 'Select Players';
+      case 'game': return selectedMode?.replace('-', ' ').toUpperCase() || 'Playing';
+      default: return undefined;
+    }
+  };
+
+  // HOME SCREEN
+  if (currentScreen === 'home') {
+    return <HomeScreen onStartGame={() => setCurrentScreen('mode-select')} />;
   }
 
-  // Multiplayer boss rush (co-op vs Goopy Le Grande)
-  if (selectedMode === 'multiplayer-boss-rush' && multiplayerPlayers) {
+  // MODE SELECT
+  if (currentScreen === 'mode-select') {
     return (
-      <MultiplayerBossRush
-        player1Character={multiplayerPlayers.player1}
-        player2Character={multiplayerPlayers.player2}
-        onBack={() => {
-          setMultiplayerPlayers(null);
-          setSelectedMode(null);
-          setSelectedCharacter(null);
-        }}
-      />
+      <>
+        <FloatingNav 
+          onHome={goHome} 
+          showBackButton={true}
+          onBack={goBack}
+          currentScreen={getScreenName()}
+        />
+        <GameModeSelection 
+          onSelectMode={handleModeSelect} 
+          onBack={goBack}
+        />
+      </>
     );
   }
 
-  if (!selectedCharacter) {
-    return <CharacterSelection onSelectCharacter={setSelectedCharacter} />;
-  }
-
-  if (!selectedMode) {
+  // CHARACTER SELECT (single player)
+  if (currentScreen === 'character-select') {
     return (
-      <GameModeSelection 
-        onSelectMode={setSelectedMode} 
-        onBack={() => setSelectedCharacter(null)}
-      />
+      <>
+        <FloatingNav 
+          onHome={goHome} 
+          showBackButton={true}
+          onBack={goBack}
+          currentScreen={getScreenName()}
+        />
+        <CharacterSelection 
+          onSelectCharacter={handleCharacterSelect} 
+        />
+      </>
     );
   }
 
-  // Boss Rush mode uses its own dedicated game component
-  if (selectedMode === 'boss-rush') {
+  // MULTIPLAYER CHARACTER SELECT
+  if (currentScreen === 'multiplayer-character-select') {
     return (
-      <BossRushGame
-        selectedCharacter={selectedCharacter}
-        onBack={() => {
-          setSelectedCharacter(null);
-          setSelectedMode(null);
-        }}
-        onChangeCharacter={() => setSelectedCharacter(null)}
-        onChangeMode={() => setSelectedMode(null)}
-      />
+      <>
+        <FloatingNav 
+          onHome={goHome} 
+          showBackButton={true}
+          onBack={goBack}
+          currentScreen={getScreenName()}
+        />
+        <MultiplayerCharacterSelect
+          onStartGame={handleMultiplayerStart}
+          onBack={goBack}
+        />
+      </>
     );
   }
 
-  return (
-    <Game 
-      selectedCharacter={selectedCharacter} 
-      gameMode={selectedMode}
-      onChangeCharacter={() => setSelectedCharacter(null)}
-      onChangeMode={() => setSelectedMode(null)}
-    />
-  );
+  // GAME SCREENS
+  if (currentScreen === 'game') {
+    // Multiplayer Fighter
+    if (selectedMode === 'multiplayer-fighter' && multiplayerPlayers) {
+      return (
+        <>
+          <FloatingNav 
+            onHome={goHome}
+            showCharacterButton={true}
+            onChangeCharacter={changeCharacter}
+            currentScreen="2P Fighter"
+          />
+          <MultiplayerFighter
+            player1Character={multiplayerPlayers.player1}
+            player2Character={multiplayerPlayers.player2}
+            onBack={goBack}
+          />
+        </>
+      );
+    }
+
+    // Multiplayer Boss Rush (Co-op vs Goopy)
+    if (selectedMode === 'multiplayer-boss-rush' && multiplayerPlayers) {
+      return (
+        <>
+          <FloatingNav 
+            onHome={goHome}
+            showCharacterButton={true}
+            onChangeCharacter={changeCharacter}
+            currentScreen="Co-op Boss Rush"
+          />
+          <MultiplayerBossRush
+            player1Character={multiplayerPlayers.player1}
+            player2Character={multiplayerPlayers.player2}
+            onBack={goBack}
+          />
+        </>
+      );
+    }
+
+    // Boss Rush (single player)
+    if (selectedMode === 'boss-rush' && selectedCharacter) {
+      return (
+        <>
+          <FloatingNav 
+            onHome={goHome}
+            showCharacterButton={true}
+            onChangeCharacter={changeCharacter}
+            currentScreen="Boss Rush"
+          />
+          <BossRushGame
+            selectedCharacter={selectedCharacter}
+            onBack={goBack}
+            onChangeCharacter={changeCharacter}
+            onChangeMode={() => setCurrentScreen('mode-select')}
+          />
+        </>
+      );
+    }
+
+    // Other single player modes (classic, zombie, candy-run)
+    if (selectedCharacter && selectedMode) {
+      return (
+        <>
+          <FloatingNav 
+            onHome={goHome}
+            showCharacterButton={true}
+            onChangeCharacter={changeCharacter}
+            currentScreen={selectedMode.replace('-', ' ').toUpperCase()}
+          />
+          <Game 
+            selectedCharacter={selectedCharacter} 
+            gameMode={selectedMode}
+            onChangeCharacter={changeCharacter}
+            onChangeMode={() => setCurrentScreen('mode-select')}
+          />
+        </>
+      );
+    }
+  }
+
+  // Fallback - go home
+  return <HomeScreen onStartGame={() => setCurrentScreen('mode-select')} />;
 };
 
 export default Index;
