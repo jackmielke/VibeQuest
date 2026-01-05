@@ -50,6 +50,7 @@ export const MultiplayerBossRush = ({ player1Character, player2Character, onBack
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<MultiplayerBossRushEngine | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const sfxRef = useRef<{ [key: string]: HTMLAudioElement }>({});
   const [isReady, setIsReady] = useState(false);
   const [isStarted, setIsStarted] = useState(false);
   const [isGameOver, setIsGameOver] = useState(false);
@@ -63,17 +64,83 @@ export const MultiplayerBossRush = ({ player1Character, player2Character, onBack
   const [isLoadingMusic, setIsLoadingMusic] = useState(false);
   const [musicLoaded, setMusicLoaded] = useState(false);
   const [musicError, setMusicError] = useState(false);
+  const [sfxLoaded, setSfxLoaded] = useState(false);
 
-  // Generate and play Cuphead-style music for Goopy Le Grande
-  const generateBossMusic = useCallback(async () => {
+  // Generate a single SFX
+  const generateSfx = useCallback(async (prompt: string, duration: number): Promise<string | null> => {
+    try {
+      const response = await fetch(
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/elevenlabs-sfx`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+            Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
+          },
+          body: JSON.stringify({ prompt, duration }),
+        }
+      );
+
+      if (!response.ok) return null;
+      
+      const audioBlob = await response.blob();
+      return URL.createObjectURL(audioBlob);
+    } catch (error) {
+      console.error("Failed to generate SFX:", error);
+      return null;
+    }
+  }, []);
+
+  // Load all sound effects
+  const loadSoundEffects = useCallback(async () => {
+    if (sfxLoaded) return;
+    
+    console.log("Loading sound effects...");
+    
+    const sfxPrompts = {
+      punchWindup: { prompt: "cartoon fist windup whoosh sound, anticipation buildup, vintage 1930s style", duration: 1 },
+      punchHit: { prompt: "cartoon punch impact hit sound, slapstick comedy, vintage rubber hose animation", duration: 0.5 },
+      squashLand: { prompt: "cartoon blob squash landing thud, jelly bounce splat sound, rubbery impact", duration: 0.8 },
+      playerHit: { prompt: "cartoon character hurt yelp sound, vintage animation pain sound effect", duration: 0.5 },
+    };
+
+    const results = await Promise.all(
+      Object.entries(sfxPrompts).map(async ([key, { prompt, duration }]) => {
+        const url = await generateSfx(prompt, duration);
+        return { key, url };
+      })
+    );
+
+    results.forEach(({ key, url }) => {
+      if (url) {
+        const audio = new Audio(url);
+        audio.volume = 0.5;
+        sfxRef.current[key] = audio;
+      }
+    });
+
+    setSfxLoaded(true);
+    console.log("Sound effects loaded");
+  }, [sfxLoaded, generateSfx]);
+
+  // Play a sound effect
+  const playSfx = useCallback((sfxName: string) => {
+    const sfx = sfxRef.current[sfxName];
+    if (sfx) {
+      sfx.currentTime = 0;
+      sfx.play().catch(console.error);
+    }
+  }, []);
+
+  // Get or generate cached music (only generated once, then cached in storage)
+  const loadBossMusic = useCallback(async () => {
     if (musicLoaded || isLoadingMusic) return;
     
     setIsLoadingMusic(true);
     setMusicError(false);
     
     try {
-      const prompt = "1930s big band jazz boss fight music, fast tempo ragtime piano, energetic brass section with trumpets and trombones, upbeat swing rhythm, vintage cartoon style like Cuphead, bouncy and playful but intense, loopable battle theme, orchestral hits and drum fills";
-      
       const response = await fetch(
         `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/elevenlabs-music`,
         {
@@ -83,31 +150,29 @@ export const MultiplayerBossRush = ({ player1Character, player2Character, onBack
             apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
             Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
           },
-          body: JSON.stringify({ 
-            prompt, 
-            duration: 60 
-          }),
+          body: JSON.stringify({}),
         }
       );
 
       if (!response.ok) {
-        throw new Error(`Music generation failed: ${response.status}`);
+        throw new Error(`Music loading failed: ${response.status}`);
       }
 
-      const audioBlob = await response.blob();
-      const audioUrl = URL.createObjectURL(audioBlob);
+      const data = await response.json();
       
-      const audio = new Audio(audioUrl);
-      audio.loop = true;
-      audio.volume = 0.4;
-      audioRef.current = audio;
-      
-      setMusicLoaded(true);
-      toast.success("🎵 Boss music ready!");
+      if (data.url) {
+        const audio = new Audio(data.url);
+        audio.loop = true;
+        audio.volume = 0.4;
+        audioRef.current = audio;
+        
+        setMusicLoaded(true);
+        toast.success(data.cached ? "🎵 Boss music loaded!" : "🎵 Boss music generated and cached!");
+      }
     } catch (error) {
-      console.error("Failed to generate music:", error);
+      console.error("Failed to load music:", error);
       setMusicError(true);
-      toast.error("Music generation failed - playing without music");
+      toast.error("Music loading failed - playing without music");
     } finally {
       setIsLoadingMusic(false);
     }
@@ -133,8 +198,10 @@ export const MultiplayerBossRush = ({ player1Character, player2Character, onBack
     return () => {
       if (audioRef.current) {
         audioRef.current.pause();
-        URL.revokeObjectURL(audioRef.current.src);
       }
+      Object.values(sfxRef.current).forEach(audio => {
+        URL.revokeObjectURL(audio.src);
+      });
     };
   }, []);
 
@@ -156,6 +223,7 @@ export const MultiplayerBossRush = ({ player1Character, player2Character, onBack
         stopMusic();
       },
       onBossHealthUpdate: (current, max) => setBossHealth({ current, max }),
+      onSfx: playSfx,
       difficulty: selectedDifficulty,
     });
 
@@ -172,8 +240,9 @@ export const MultiplayerBossRush = ({ player1Character, player2Character, onBack
         await engine.init();
         setIsReady(true);
         
-        // Start generating music in background
-        generateBossMusic();
+        // Start loading music and SFX in background
+        loadBossMusic();
+        loadSoundEffects();
       } catch (error) {
         console.error('Failed to load assets:', error);
         await engine.init();
@@ -187,7 +256,7 @@ export const MultiplayerBossRush = ({ player1Character, player2Character, onBack
       engine.stop();
       stopMusic();
     };
-  }, [player1Character, player2Character, selectedDifficulty, generateBossMusic, stopMusic]);
+  }, [player1Character, player2Character, selectedDifficulty, loadBossMusic, loadSoundEffects, stopMusic, playSfx]);
 
   const handleStart = useCallback(() => {
     setIsStarted(true);
@@ -374,12 +443,12 @@ export const MultiplayerBossRush = ({ player1Character, player2Character, onBack
                 </div>
                 <p className="text-sm text-white/60 mt-2">💡 Duck to dodge Goopy's fist punch!</p>
                 
-                {/* Music loading indicator */}
-                <div className="mt-4">
+                {/* Audio loading indicator */}
+                <div className="mt-4 space-y-1">
                   {isLoadingMusic && (
                     <div className="flex items-center justify-center gap-2 text-yellow-400 text-sm animate-pulse">
                       <span className="text-lg">🎵</span>
-                      <span>Generating 1930s jazz boss music...</span>
+                      <span>Loading boss music...</span>
                       <span className="text-lg">🎺</span>
                     </div>
                   )}
@@ -387,6 +456,12 @@ export const MultiplayerBossRush = ({ player1Character, player2Character, onBack
                     <div className="flex items-center justify-center gap-2 text-green-400 text-sm">
                       <span className="text-lg">🎵</span>
                       <span>Boss music ready!</span>
+                    </div>
+                  )}
+                  {sfxLoaded && (
+                    <div className="flex items-center justify-center gap-2 text-green-400 text-sm">
+                      <span className="text-lg">💥</span>
+                      <span>Sound effects loaded!</span>
                     </div>
                   )}
                   {musicError && (
