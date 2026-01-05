@@ -758,23 +758,43 @@ export class BossRushEngine {
         break;
 
       case 'projectile_barrage':
-        // Aimed projectiles at player
-        const angle = Math.atan2(
-          this.player.y - this.boss.y,
-          this.player.x - this.boss.x
-        );
-        for (let i = -1; i <= 1; i++) {
-          const spreadAngle = angle + i * 0.2;
-          this.projectiles.push({
-            x: this.boss.x,
-            y: this.boss.y + this.boss.height / 2,
-            width: 20,
-            height: 20,
-            velocityX: Math.cos(spreadAngle) * 300,
-            velocityY: Math.sin(spreadAngle) * 300,
-            isPlayerProjectile: false,
-            active: true,
-          });
+        // For Weepy: 8 tears arcing up then falling at random spots
+        const currentBossConfig = PLANT_BOSSES[this.currentBossIndex];
+        if (currentBossConfig.id === 'onion') {
+          for (let i = 0; i < 8; i++) {
+            const randomLandingX = 30 + Math.random() * (this.canvas.width - 60);
+            const startX = this.boss.x + 10 + Math.random() * (this.boss.width - 20);
+            
+            this.projectiles.push({
+              x: startX,
+              y: this.boss.y + 30,
+              width: 15,
+              height: 20,
+              velocityX: (randomLandingX - startX) * 0.5,
+              velocityY: -400 - Math.random() * 200, // Higher arc
+              isPlayerProjectile: false,
+              active: true,
+            });
+          }
+        } else {
+          // Default aimed projectiles for other bosses
+          const angle = Math.atan2(
+            this.player.y - this.boss.y,
+            this.player.x - this.boss.x
+          );
+          for (let i = -1; i <= 1; i++) {
+            const spreadAngle = angle + i * 0.2;
+            this.projectiles.push({
+              x: this.boss.x,
+              y: this.boss.y + this.boss.height / 2,
+              width: 20,
+              height: 20,
+              velocityX: Math.cos(spreadAngle) * 300,
+              velocityY: Math.sin(spreadAngle) * 300,
+              isPlayerProjectile: false,
+              active: true,
+            });
+          }
         }
         break;
 
