@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { MultiplayerBossRushEngine, Difficulty } from '@/lib/multiplayerBossRushEngine';
 import { Character } from '@/hooks/useCharacters';
+import { toast } from 'sonner';
 import landingBackground from '@/assets/landing-background.png';
 import goopySprite from '@/assets/goopy-le-grande.png';
 import projectileSprite from '@/assets/projectile.png';
@@ -48,6 +49,7 @@ const DIFFICULTY_INFO: Record<Difficulty, {
 export const MultiplayerBossRush = ({ player1Character, player2Character, onBack }: MultiplayerBossRushProps) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<MultiplayerBossRushEngine | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   const [isReady, setIsReady] = useState(false);
   const [isStarted, setIsStarted] = useState(false);
   const [isGameOver, setIsGameOver] = useState(false);
@@ -58,6 +60,83 @@ export const MultiplayerBossRush = ({ player1Character, player2Character, onBack
   const [bossHealth, setBossHealth] = useState({ current: 300, max: 300 });
   const [selectedDifficulty, setSelectedDifficulty] = useState<Difficulty | null>(null);
   const [hoveredDifficulty, setHoveredDifficulty] = useState<Difficulty | null>(null);
+  const [isLoadingMusic, setIsLoadingMusic] = useState(false);
+  const [musicLoaded, setMusicLoaded] = useState(false);
+  const [musicError, setMusicError] = useState(false);
+
+  // Generate and play Cuphead-style music for Goopy Le Grande
+  const generateBossMusic = useCallback(async () => {
+    if (musicLoaded || isLoadingMusic) return;
+    
+    setIsLoadingMusic(true);
+    setMusicError(false);
+    
+    try {
+      const prompt = "1930s big band jazz boss fight music, fast tempo ragtime piano, energetic brass section with trumpets and trombones, upbeat swing rhythm, vintage cartoon style like Cuphead, bouncy and playful but intense, loopable battle theme, orchestral hits and drum fills";
+      
+      const response = await fetch(
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/elevenlabs-music`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+            Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
+          },
+          body: JSON.stringify({ 
+            prompt, 
+            duration: 60 
+          }),
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error(`Music generation failed: ${response.status}`);
+      }
+
+      const audioBlob = await response.blob();
+      const audioUrl = URL.createObjectURL(audioBlob);
+      
+      const audio = new Audio(audioUrl);
+      audio.loop = true;
+      audio.volume = 0.4;
+      audioRef.current = audio;
+      
+      setMusicLoaded(true);
+      toast.success("🎵 Boss music ready!");
+    } catch (error) {
+      console.error("Failed to generate music:", error);
+      setMusicError(true);
+      toast.error("Music generation failed - playing without music");
+    } finally {
+      setIsLoadingMusic(false);
+    }
+  }, [musicLoaded, isLoadingMusic]);
+
+  // Start music when game starts
+  const playMusic = useCallback(() => {
+    if (audioRef.current && musicLoaded) {
+      audioRef.current.play().catch(console.error);
+    }
+  }, [musicLoaded]);
+
+  // Stop music
+  const stopMusic = useCallback(() => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+    }
+  }, []);
+
+  // Cleanup audio on unmount
+  useEffect(() => {
+    return () => {
+      if (audioRef.current) {
+        audioRef.current.pause();
+        URL.revokeObjectURL(audioRef.current.src);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!canvasRef.current || !selectedDifficulty) return;
@@ -68,8 +147,14 @@ export const MultiplayerBossRush = ({ player1Character, player2Character, onBack
         if (player === 1) setPlayer1Lives(lives);
         else setPlayer2Lives(lives);
       },
-      onGameOver: () => setIsGameOver(true),
-      onVictory: () => setIsVictory(true),
+      onGameOver: () => {
+        setIsGameOver(true);
+        stopMusic();
+      },
+      onVictory: () => {
+        setIsVictory(true);
+        stopMusic();
+      },
       onBossHealthUpdate: (current, max) => setBossHealth({ current, max }),
       difficulty: selectedDifficulty,
     });
@@ -86,6 +171,9 @@ export const MultiplayerBossRush = ({ player1Character, player2Character, onBack
         ]);
         await engine.init();
         setIsReady(true);
+        
+        // Start generating music in background
+        generateBossMusic();
       } catch (error) {
         console.error('Failed to load assets:', error);
         await engine.init();
@@ -95,15 +183,19 @@ export const MultiplayerBossRush = ({ player1Character, player2Character, onBack
 
     loadAssets();
 
-    return () => engine.stop();
-  }, [player1Character, player2Character, selectedDifficulty]);
+    return () => {
+      engine.stop();
+      stopMusic();
+    };
+  }, [player1Character, player2Character, selectedDifficulty, generateBossMusic, stopMusic]);
 
   const handleStart = useCallback(() => {
     setIsStarted(true);
     setIsGameOver(false);
     setIsVictory(false);
+    playMusic();
     engineRef.current?.start();
-  }, []);
+  }, [playMusic]);
 
   const handleRestart = useCallback(() => {
     setIsGameOver(false);
@@ -111,26 +203,30 @@ export const MultiplayerBossRush = ({ player1Character, player2Character, onBack
     setPlayer1Lives(selectedDifficulty === 'easy' ? 5 : selectedDifficulty === 'hard' ? 2 : 3);
     setPlayer2Lives(selectedDifficulty === 'easy' ? 5 : selectedDifficulty === 'hard' ? 2 : 3);
     setScore(0);
+    playMusic();
     engineRef.current?.restart();
-  }, [selectedDifficulty]);
+  }, [selectedDifficulty, playMusic]);
 
   const handleGoBack = useCallback(() => {
     engineRef.current?.stop();
+    stopMusic();
     if (selectedDifficulty && !isStarted) {
       setSelectedDifficulty(null);
     } else {
       onBack();
     }
-  }, [onBack, selectedDifficulty, isStarted]);
+  }, [onBack, selectedDifficulty, isStarted, stopMusic]);
 
   const handleChangeDifficulty = useCallback(() => {
     engineRef.current?.stop();
+    stopMusic();
     setSelectedDifficulty(null);
     setIsStarted(false);
     setIsGameOver(false);
     setIsVictory(false);
     setIsReady(false);
-  }, []);
+    setMusicLoaded(false);
+  }, [stopMusic]);
 
   // Difficulty Selection Screen
   if (!selectedDifficulty) {
@@ -277,6 +373,28 @@ export const MultiplayerBossRush = ({ player1Character, player2Character, onBack
                   </div>
                 </div>
                 <p className="text-sm text-white/60 mt-2">💡 Duck to dodge Goopy's fist punch!</p>
+                
+                {/* Music loading indicator */}
+                <div className="mt-4">
+                  {isLoadingMusic && (
+                    <div className="flex items-center justify-center gap-2 text-yellow-400 text-sm animate-pulse">
+                      <span className="text-lg">🎵</span>
+                      <span>Generating 1930s jazz boss music...</span>
+                      <span className="text-lg">🎺</span>
+                    </div>
+                  )}
+                  {musicLoaded && !isLoadingMusic && (
+                    <div className="flex items-center justify-center gap-2 text-green-400 text-sm">
+                      <span className="text-lg">🎵</span>
+                      <span>Boss music ready!</span>
+                    </div>
+                  )}
+                  {musicError && (
+                    <div className="flex items-center justify-center gap-2 text-white/50 text-sm">
+                      <span>Playing without music</span>
+                    </div>
+                  )}
+                </div>
               </>
             )}
             <div className="flex flex-col gap-3">
