@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef, DragEvent } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import {
@@ -13,7 +13,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
-import { Plus, Upload } from 'lucide-react';
+import { Plus, Upload, ImageIcon } from 'lucide-react';
 
 interface AddCharacterDialogProps {
   onCharacterAdded: () => void;
@@ -25,17 +25,67 @@ export const AddCharacterDialog = ({ onCharacterAdded }: AddCharacterDialogProps
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
+
+  const handleImageFile = (file: File) => {
+    if (!file.type.startsWith('image/')) {
+      toast({
+        title: "Invalid file type",
+        description: "Please select an image file",
+        variant: "destructive",
+      });
+      return;
+    }
+    setImageFile(file);
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setImagePreview(reader.result as string);
+    };
+    reader.readAsDataURL(file);
+  };
 
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      setImageFile(file);
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setImagePreview(reader.result as string);
-      };
-      reader.readAsDataURL(file);
+      handleImageFile(file);
+    }
+  };
+
+  const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(true);
+  };
+
+  const handleDragLeave = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+  };
+
+  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+    
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      handleImageFile(file);
+    }
+  };
+
+  const handlePaste = (e: React.ClipboardEvent) => {
+    const items = e.clipboardData.items;
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].type.startsWith('image/')) {
+        const file = items[i].getAsFile();
+        if (file) {
+          handleImageFile(file);
+        }
+        break;
+      }
     }
   };
 
@@ -113,6 +163,11 @@ export const AddCharacterDialog = ({ onCharacterAdded }: AddCharacterDialogProps
     }
   };
 
+  // Stop keyboard events from propagating to game engine
+  const stopPropagation = (e: React.KeyboardEvent) => {
+    e.stopPropagation();
+  };
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -121,7 +176,7 @@ export const AddCharacterDialog = ({ onCharacterAdded }: AddCharacterDialogProps
           Add Character
         </Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-[425px]">
+      <DialogContent className="sm:max-w-[425px]" onKeyDown={stopPropagation}>
         <form onSubmit={handleSubmit}>
           <DialogHeader>
             <DialogTitle>Add New Character</DialogTitle>
@@ -136,28 +191,64 @@ export const AddCharacterDialog = ({ onCharacterAdded }: AddCharacterDialogProps
                 id="name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
+                onKeyDown={stopPropagation}
                 placeholder="Enter character name"
                 disabled={isUploading}
+                autoComplete="off"
               />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="image">Character Image</Label>
-              <div className="flex flex-col gap-2">
-                <Input
-                  id="image"
+              <Label>Character Image</Label>
+              <div
+                onClick={() => fileInputRef.current?.click()}
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+                onPaste={handlePaste}
+                tabIndex={0}
+                onKeyDown={stopPropagation}
+                className={`
+                  relative flex flex-col items-center justify-center 
+                  min-h-[160px] p-6 rounded-lg border-2 border-dashed 
+                  cursor-pointer transition-all duration-200
+                  ${isDragging 
+                    ? 'border-primary bg-primary/10 scale-[1.02]' 
+                    : 'border-muted-foreground/30 hover:border-primary/50 hover:bg-muted/50'
+                  }
+                  ${isUploading ? 'opacity-50 pointer-events-none' : ''}
+                `}
+              >
+                <input
+                  ref={fileInputRef}
                   type="file"
                   accept="image/*"
                   onChange={handleImageChange}
                   disabled={isUploading}
-                  className="cursor-pointer"
+                  className="hidden"
                 />
-                {imagePreview && (
-                  <div className="flex items-center justify-center p-4 bg-muted rounded-lg">
+                
+                {imagePreview ? (
+                  <div className="flex flex-col items-center gap-3">
                     <img
                       src={imagePreview}
                       alt="Preview"
-                      className="max-h-32 object-contain"
+                      className="max-h-24 object-contain rounded"
                     />
+                    <p className="text-sm text-muted-foreground">Click or drop to replace</p>
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center gap-3 text-center">
+                    <div className="p-3 rounded-full bg-muted">
+                      <ImageIcon className="w-8 h-8 text-muted-foreground" />
+                    </div>
+                    <div>
+                      <p className="font-medium text-foreground">
+                        Drag & Drop or Click to Upload
+                      </p>
+                      <p className="text-sm text-muted-foreground mt-1">
+                        You can also paste an image (Ctrl+V)
+                      </p>
+                    </div>
                   </div>
                 )}
               </div>
