@@ -150,6 +150,8 @@ export class BossRushEngine {
   private score = 0;
   private lives = 3;
   private gameStarted = false;
+  private hasUsedDoubleJump = false;
+  private jumpKeyWasPressed = false; // Track key release for double jump
   
   // Platforms for dodging
   private readonly platforms = [
@@ -403,11 +405,35 @@ export class BossRushEngine {
       this.player.velocityX *= 0.8;
     }
 
-    // Jump
-    if ((this.keys['ArrowUp'] || this.keys['KeyW'] || this.keys['Space'] || this.touchControls.jump) && !this.player.isJumping) {
-      this.player.velocityY = this.JUMP_FORCE;
-      this.player.isJumping = true;
+    // Jump (with double jump support)
+    const jumpPressed = this.keys['ArrowUp'] || this.keys['KeyW'] || this.keys['Space'] || this.touchControls.jump;
+    
+    if (jumpPressed && !this.jumpKeyWasPressed) {
+      if (!this.player.isJumping) {
+        // First jump from ground
+        this.player.velocityY = this.JUMP_FORCE;
+        this.player.isJumping = true;
+        this.hasUsedDoubleJump = false;
+      } else if (!this.hasUsedDoubleJump) {
+        // Double jump in air
+        this.player.velocityY = this.JUMP_FORCE * 0.85; // Slightly weaker
+        this.hasUsedDoubleJump = true;
+        // Double jump particles
+        for (let i = 0; i < 8; i++) {
+          this.particles.push({
+            x: this.player.x + this.player.width / 2,
+            y: this.player.y + this.player.height,
+            velocityX: (Math.random() - 0.5) * 150,
+            velocityY: Math.random() * 100 + 50,
+            life: 0.3,
+            maxLife: 0.3,
+            color: '#87CEEB',
+            size: 4 + Math.random() * 4,
+          });
+        }
+      }
     }
+    this.jumpKeyWasPressed = jumpPressed;
 
     // Shoot
     if ((this.keys['KeyX'] || this.keys['KeyZ'] || this.keys['ControlLeft'] || this.keys['ControlRight'] || this.touchControls.shoot) && this.player.shootCooldown <= 0) {
@@ -475,6 +501,7 @@ export class BossRushEngine {
           this.player.y = platform.y - this.player.height;
           this.player.velocityY = 0;
           this.player.isJumping = false;
+          this.hasUsedDoubleJump = false; // Reset double jump on landing
           break;
         }
       }
@@ -485,6 +512,7 @@ export class BossRushEngine {
       this.player.y = this.GROUND_Y - this.player.height;
       this.player.velocityY = 0;
       this.player.isJumping = false;
+      this.hasUsedDoubleJump = false; // Reset double jump on landing
     }
 
     // Screen bounds
