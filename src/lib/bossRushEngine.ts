@@ -150,6 +150,13 @@ export class BossRushEngine {
   private score = 0;
   private lives = 3;
   private gameStarted = false;
+  
+  // Platforms for dodging
+  private readonly platforms = [
+    { x: 150, y: 320, width: 120, height: 20 },  // Left platform
+    { x: 400, y: 280, width: 150, height: 20 },  // Middle platform (higher)
+    { x: 680, y: 320, width: 120, height: 20 },  // Right platform
+  ];
 
   // Constants
   private readonly GRAVITY = 1200;
@@ -453,6 +460,25 @@ export class BossRushEngine {
     // Update position
     this.player.x += this.player.velocityX * deltaTime;
     this.player.y += this.player.velocityY * deltaTime;
+
+    // Platform collision (only when falling)
+    if (this.player.velocityY > 0) {
+      for (const platform of this.platforms) {
+        const playerBottom = this.player.y + this.player.height;
+        const wasAbove = playerBottom - this.player.velocityY * deltaTime <= platform.y;
+        
+        if (wasAbove &&
+            playerBottom >= platform.y &&
+            playerBottom <= platform.y + platform.height + 10 &&
+            this.player.x + this.player.width > platform.x &&
+            this.player.x < platform.x + platform.width) {
+          this.player.y = platform.y - this.player.height;
+          this.player.velocityY = 0;
+          this.player.isJumping = false;
+          break;
+        }
+      }
+    }
 
     // Ground collision
     if (this.player.y + this.player.height > this.GROUND_Y) {
@@ -919,6 +945,9 @@ export class BossRushEngine {
     this.ctx.fillStyle = '#3d7020';
     this.ctx.fillRect(0, this.GROUND_Y, this.canvas.width, 10);
 
+    // Draw platforms
+    this.renderPlatforms();
+
     // Draw particles (behind characters)
     this.renderParticles();
 
@@ -951,6 +980,30 @@ export class BossRushEngine {
       const y = (i * 89) % (this.GROUND_Y - 50);
       const size = (i % 3) + 1;
       this.ctx.fillRect(x, y, size, size);
+    }
+  }
+
+  private renderPlatforms() {
+    for (const platform of this.platforms) {
+      // Platform shadow
+      this.ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+      this.ctx.fillRect(platform.x + 5, platform.y + 5, platform.width, platform.height);
+      
+      // Platform body
+      const gradient = this.ctx.createLinearGradient(platform.x, platform.y, platform.x, platform.y + platform.height);
+      gradient.addColorStop(0, '#8B4513');
+      gradient.addColorStop(0.5, '#A0522D');
+      gradient.addColorStop(1, '#654321');
+      this.ctx.fillStyle = gradient;
+      this.ctx.fillRect(platform.x, platform.y, platform.width, platform.height);
+      
+      // Platform grass top
+      this.ctx.fillStyle = '#3d7020';
+      this.ctx.fillRect(platform.x, platform.y, platform.width, 5);
+      
+      // Highlight
+      this.ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+      this.ctx.fillRect(platform.x + 2, platform.y + 2, platform.width - 4, 3);
     }
   }
 
