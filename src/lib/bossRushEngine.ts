@@ -152,6 +152,8 @@ export class BossRushEngine {
   private gameStarted = false;
   private hasUsedDoubleJump = false;
   private jumpKeyWasPressed = false; // Track key release for double jump
+  private isOnWall: 'left' | 'right' | null = null; // Wall slide tracking
+  private wallJumpCooldown = 0; // Prevent immediate re-grab
   
   // Platforms for dodging
   private readonly platforms = [
@@ -405,7 +407,7 @@ export class BossRushEngine {
       this.player.velocityX *= 0.8;
     }
 
-    // Jump (with double jump support)
+    // Jump (with double jump and wall jump support)
     const jumpPressed = this.keys['ArrowUp'] || this.keys['KeyW'] || this.keys['Space'] || this.touchControls.jump;
     
     if (jumpPressed && !this.jumpKeyWasPressed) {
@@ -414,6 +416,28 @@ export class BossRushEngine {
         this.player.velocityY = this.JUMP_FORCE;
         this.player.isJumping = true;
         this.hasUsedDoubleJump = false;
+      } else if (this.isOnWall && this.wallJumpCooldown <= 0) {
+        // Wall jump - jump away from wall
+        this.player.velocityY = this.JUMP_FORCE * 0.9;
+        this.player.velocityX = this.isOnWall === 'left' ? 400 : -400; // Push away from wall
+        this.player.direction = this.isOnWall === 'left' ? 'right' : 'left';
+        this.wallJumpCooldown = 0.3; // Brief cooldown before can grab wall again
+        this.hasUsedDoubleJump = false; // Wall jump resets double jump
+        // Wall jump particles
+        const wallX = this.isOnWall === 'left' ? 0 : this.canvas.width;
+        for (let i = 0; i < 10; i++) {
+          this.particles.push({
+            x: wallX,
+            y: this.player.y + this.player.height / 2,
+            velocityX: (this.isOnWall === 'left' ? 1 : -1) * (Math.random() * 100 + 50),
+            velocityY: (Math.random() - 0.5) * 150,
+            life: 0.4,
+            maxLife: 0.4,
+            color: '#B8860B',
+            size: 4 + Math.random() * 4,
+          });
+        }
+        this.isOnWall = null;
       } else if (!this.hasUsedDoubleJump) {
         // Double jump in air
         this.player.velocityY = this.JUMP_FORCE * 0.85; // Slightly weaker
@@ -512,7 +536,28 @@ export class BossRushEngine {
       this.player.y = this.GROUND_Y - this.player.height;
       this.player.velocityY = 0;
       this.player.isJumping = false;
-      this.hasUsedDoubleJump = false; // Reset double jump on landing
+      this.hasUsedDoubleJump = false;
+      this.isOnWall = null;
+    }
+
+    // Wall jump cooldown
+    if (this.wallJumpCooldown > 0) {
+      this.wallJumpCooldown -= deltaTime;
+    }
+
+    // Wall slide detection (only when falling and pressing toward wall)
+    this.isOnWall = null;
+    if (this.player.isJumping && this.player.velocityY > 0 && this.wallJumpCooldown <= 0) {
+      const pressingLeft = this.keys['ArrowLeft'] || this.keys['KeyA'] || this.touchControls.left;
+      const pressingRight = this.keys['ArrowRight'] || this.keys['KeyD'] || this.touchControls.right;
+      
+      if (this.player.x <= 0 && pressingLeft) {
+        this.isOnWall = 'left';
+        this.player.velocityY = Math.min(this.player.velocityY, 150); // Slow fall on wall
+      } else if (this.player.x + this.player.width >= this.canvas.width && pressingRight) {
+        this.isOnWall = 'right';
+        this.player.velocityY = Math.min(this.player.velocityY, 150); // Slow fall on wall
+      }
     }
 
     // Screen bounds
