@@ -74,6 +74,13 @@ interface Boss {
   animationFrame: number;
   scaleX: number;
   scaleY: number;
+  // Death animation properties
+  isDying: boolean;
+  deathTimer: number;
+  deathPhase: 'wobble' | 'melt' | 'explode' | 'victory';
+  wobbleIntensity: number;
+  meltProgress: number;
+  deathRotation: number;
 }
 
 interface Particle {
@@ -342,6 +349,13 @@ export class BossRushEngine {
       animationFrame: 0,
       scaleX: 1,
       scaleY: 1,
+      // Death animation properties
+      isDying: false,
+      deathTimer: 0,
+      deathPhase: 'wobble',
+      wobbleIntensity: 0,
+      meltProgress: 0,
+      deathRotation: 0,
     };
 
     this.projectiles = [];
@@ -577,6 +591,12 @@ export class BossRushEngine {
 
   private updateBoss(deltaTime: number) {
     if (!this.boss) return;
+    
+    // Handle death animation
+    if (this.boss.isDying) {
+      this.updateDeathAnimation(deltaTime);
+      return;
+    }
 
     const bossConfig = PLANT_BOSSES[this.currentBossIndex];
     
@@ -905,7 +925,7 @@ export class BossRushEngine {
   }
 
   private checkCollisions() {
-    if (!this.boss) return;
+    if (!this.boss || this.boss.isDying) return;
 
     // Player projectiles hitting boss
     for (const proj of this.projectiles) {
@@ -996,34 +1016,219 @@ export class BossRushEngine {
   }
 
   private defeatBoss() {
+    if (!this.boss || this.boss.isDying) return;
+    
+    // Start death animation instead of immediately removing boss
+    this.boss.isDying = true;
+    this.boss.deathTimer = 0;
+    this.boss.deathPhase = 'wobble';
+    this.boss.wobbleIntensity = 0;
+    this.boss.meltProgress = 0;
+    this.boss.deathRotation = 0;
+    
+    // Clear all projectiles
+    this.projectiles = [];
+    
     this.score += 500;
     this.config.onScoreUpdate(this.score);
+  }
 
-    // Victory particles
-    for (let i = 0; i < 50; i++) {
+  private updateDeathAnimation(deltaTime: number) {
+    if (!this.boss || !this.boss.isDying) return;
+    
+    this.boss.deathTimer += deltaTime;
+    
+    const bossConfig = PLANT_BOSSES[this.currentBossIndex];
+    const colors = ['#CD853F', '#9932CC', '#FF6600', '#00FF88', '#FF69B4'];
+    const bossColor = colors[this.currentBossIndex % colors.length];
+    
+    switch (this.boss.deathPhase) {
+      case 'wobble':
+        // Phase 1: Intense wobbling and shaking (0-1s)
+        this.boss.wobbleIntensity = Math.min(this.boss.deathTimer * 20, 15);
+        this.boss.scaleX = 1 + Math.sin(this.boss.deathTimer * 40) * 0.15;
+        this.boss.scaleY = 1 + Math.cos(this.boss.deathTimer * 40) * 0.15;
+        
+        // Sparks flying off
+        if (Math.random() < 0.4) {
+          this.particles.push({
+            x: this.boss.x + Math.random() * this.boss.width,
+            y: this.boss.y + Math.random() * this.boss.height,
+            velocityX: (Math.random() - 0.5) * 300,
+            velocityY: -200 - Math.random() * 200,
+            life: 0.5,
+            maxLife: 0.5,
+            color: ['#FFFF00', '#FF6600', '#FFFFFF'][Math.floor(Math.random() * 3)],
+            size: 3 + Math.random() * 5,
+          });
+        }
+        
+        if (this.boss.deathTimer >= 1.0) {
+          this.boss.deathPhase = 'melt';
+          this.boss.deathTimer = 0;
+        }
+        break;
+        
+      case 'melt':
+        // Phase 2: Boss melts/deflates (1-2s)
+        this.boss.meltProgress = Math.min(this.boss.deathTimer / 1.2, 1);
+        this.boss.scaleX = 1.5 - this.boss.meltProgress * 0.7; // Flatten horizontally
+        this.boss.scaleY = 1 - this.boss.meltProgress * 0.8; // Squash vertically
+        this.boss.deathRotation = Math.sin(this.boss.deathTimer * 15) * 0.1;
+        
+        // Dripping goo particles
+        if (Math.random() < 0.6) {
+          this.particles.push({
+            x: this.boss.x + Math.random() * this.boss.width,
+            y: this.boss.y + this.boss.height * (1 - this.boss.meltProgress * 0.5),
+            velocityX: (Math.random() - 0.5) * 50,
+            velocityY: 50 + Math.random() * 100,
+            life: 0.8,
+            maxLife: 0.8,
+            color: bossColor,
+            size: 8 + Math.random() * 8,
+          });
+        }
+        
+        if (this.boss.deathTimer >= 1.2) {
+          this.boss.deathPhase = 'explode';
+          this.boss.deathTimer = 0;
+          this.createBossExplosion();
+        }
+        break;
+        
+      case 'explode':
+        // Phase 3: Explosion (brief)
+        if (this.boss.deathTimer >= 0.3) {
+          this.boss.deathPhase = 'victory';
+          this.boss.deathTimer = 0;
+        }
+        break;
+        
+      case 'victory':
+        // Phase 4: Show "WALLOPED!" and transition
+        if (this.boss.deathTimer >= 2.5) {
+          const defeatedBoss = this.boss;
+          this.boss = null;
+          
+          this.currentBossIndex++;
+          if (this.currentBossIndex >= PLANT_BOSSES.length) {
+            this.config.onAllBossesDefeated();
+          } else {
+            this.config.onBossDefeated(this.currentBossIndex - 1, PLANT_BOSSES.length);
+            this.loadBoss(this.currentBossIndex);
+          }
+        }
+        break;
+    }
+  }
+
+  private createBossExplosion() {
+    if (!this.boss) return;
+    
+    const centerX = this.boss.x + this.boss.width / 2;
+    const centerY = this.boss.y + this.boss.height / 2;
+    const bossConfig = PLANT_BOSSES[this.currentBossIndex];
+    
+    // Massive goo explosion - fountain upward
+    for (let i = 0; i < 60; i++) {
+      const angle = (Math.random() - 0.5) * Math.PI; // Mostly upward
+      const speed = 200 + Math.random() * 400;
       this.particles.push({
-        x: this.boss!.x + this.boss!.width / 2,
-        y: this.boss!.y + this.boss!.height / 2,
-        velocityX: (Math.random() - 0.5) * 400,
-        velocityY: (Math.random() - 0.5) * 400,
-        life: 1,
-        maxLife: 1,
-        color: ['#FFD700', '#FF6600', '#FF0000', '#00FF00'][Math.floor(Math.random() * 4)],
-        size: 5 + Math.random() * 10,
+        x: centerX + (Math.random() - 0.5) * 40,
+        y: centerY,
+        velocityX: Math.sin(angle) * speed,
+        velocityY: -Math.abs(Math.cos(angle)) * speed - 100,
+        life: 1.5,
+        maxLife: 1.5,
+        color: ['#FFD700', '#FF6600', '#FF00FF', '#00FF00', '#00FFFF', '#FF0066'][Math.floor(Math.random() * 6)],
+        size: 8 + Math.random() * 15,
       });
     }
+    
+    // Star burst
+    for (let i = 0; i < 20; i++) {
+      const angle = (i / 20) * Math.PI * 2;
+      this.particles.push({
+        x: centerX,
+        y: centerY,
+        velocityX: Math.cos(angle) * 350,
+        velocityY: Math.sin(angle) * 350,
+        life: 1.2,
+        maxLife: 1.2,
+        color: '#FFFFFF',
+        size: 6 + Math.random() * 6,
+      });
+    }
+    
+    // Confetti rain
+    for (let i = 0; i < 40; i++) {
+      this.particles.push({
+        x: Math.random() * this.canvas.width,
+        y: -20,
+        velocityX: (Math.random() - 0.5) * 100,
+        velocityY: 150 + Math.random() * 200,
+        life: 2.5,
+        maxLife: 2.5,
+        color: ['#FF0066', '#00FF66', '#6600FF', '#FFFF00', '#00FFFF'][Math.floor(Math.random() * 5)],
+        size: 5 + Math.random() * 8,
+      });
+    }
+  }
 
-    this.boss = null;
-
-    setTimeout(() => {
-      this.currentBossIndex++;
-      if (this.currentBossIndex >= PLANT_BOSSES.length) {
-        this.config.onAllBossesDefeated();
-      } else {
-        this.config.onBossDefeated(this.currentBossIndex - 1, PLANT_BOSSES.length);
-        this.loadBoss(this.currentBossIndex);
-      }
-    }, 1500);
+  private renderVictorySplash() {
+    if (!this.boss || this.boss.deathPhase !== 'victory') return;
+    
+    const progress = Math.min(this.boss.deathTimer / 0.5, 1);
+    const bossConfig = PLANT_BOSSES[this.currentBossIndex];
+    
+    // Screen flash
+    if (this.boss.deathTimer < 0.15) {
+      this.ctx.fillStyle = `rgba(255, 255, 255, ${1 - this.boss.deathTimer / 0.15})`;
+      this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    }
+    
+    // "WALLOPED!" text
+    const scale = progress < 1 ? 0.5 + progress * 1.5 : 2 - Math.sin(this.boss.deathTimer * 3) * 0.1;
+    const centerX = this.canvas.width / 2;
+    const centerY = this.canvas.height / 2 - 50;
+    
+    this.ctx.save();
+    this.ctx.translate(centerX, centerY);
+    this.ctx.scale(scale, scale);
+    
+    // Text shadow
+    this.ctx.font = 'bold 60px Arial';
+    this.ctx.textAlign = 'center';
+    this.ctx.textBaseline = 'middle';
+    this.ctx.fillStyle = '#000000';
+    this.ctx.fillText('WALLOPED!', 4, 4);
+    
+    // Main text with gradient
+    const gradient = this.ctx.createLinearGradient(-150, -30, 150, 30);
+    gradient.addColorStop(0, '#FFD700');
+    gradient.addColorStop(0.5, '#FFFFFF');
+    gradient.addColorStop(1, '#FFD700');
+    this.ctx.fillStyle = gradient;
+    this.ctx.fillText('WALLOPED!', 0, 0);
+    
+    // Stroke
+    this.ctx.strokeStyle = '#8B4513';
+    this.ctx.lineWidth = 3;
+    this.ctx.strokeText('WALLOPED!', 0, 0);
+    
+    this.ctx.restore();
+    
+    // Boss name underneath
+    if (progress >= 0.5) {
+      const subProgress = (progress - 0.5) * 2;
+      this.ctx.globalAlpha = subProgress;
+      this.ctx.font = 'bold 24px Arial';
+      this.ctx.textAlign = 'center';
+      this.ctx.fillStyle = '#FFFFFF';
+      this.ctx.fillText(`${bossConfig.name} Defeated!`, centerX, centerY + 60);
+      this.ctx.globalAlpha = 1;
+    }
   }
 
   private render() {
@@ -1059,6 +1264,9 @@ export class BossRushEngine {
 
     // Draw UI
     this.renderUI();
+    
+    // Draw victory splash on top
+    this.renderVictorySplash();
   }
 
   private drawBackground() {
@@ -1144,8 +1352,35 @@ export class BossRushEngine {
 
   private renderBoss() {
     if (!this.boss) return;
+    
+    // Don't render if in explosion/victory phase
+    if (this.boss.isDying && (this.boss.deathPhase === 'explode' || this.boss.deathPhase === 'victory')) {
+      return;
+    }
 
     this.ctx.save();
+
+    // Death animation visuals
+    if (this.boss.isDying) {
+      // Wobble offset
+      const wobbleX = Math.sin(this.boss.animationFrame * 30) * this.boss.wobbleIntensity;
+      const wobbleY = Math.cos(this.boss.animationFrame * 25) * this.boss.wobbleIntensity * 0.5;
+      this.ctx.translate(wobbleX, wobbleY);
+      
+      // Rotation during melt
+      if (this.boss.deathRotation !== 0) {
+        const centerX = this.boss.x + this.boss.width / 2;
+        const centerY = this.boss.y + this.boss.height / 2;
+        this.ctx.translate(centerX, centerY);
+        this.ctx.rotate(this.boss.deathRotation);
+        this.ctx.translate(-centerX, -centerY);
+      }
+      
+      // Flash colors during dying
+      if (Math.floor(this.boss.animationFrame * 10) % 2 === 0) {
+        this.ctx.filter = 'hue-rotate(180deg) brightness(1.5)';
+      }
+    }
 
     // Hit flash
     if (this.boss.hitFlash > 0) {
