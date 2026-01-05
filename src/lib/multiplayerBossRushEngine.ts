@@ -107,6 +107,8 @@ interface GoopyBoss {
   y: number;
   width: number;
   height: number;
+  baseWidth: number;
+  baseHeight: number;
   health: number;
   maxHealth: number;
   velocityX: number;
@@ -122,6 +124,10 @@ interface GoopyBoss {
   scaleY: number;
   fistPunch: FistPunch;
   punchCooldown: number;
+  isTransforming: boolean;
+  transformTimer: number;
+  transformScale: number;
+  enraged: boolean;
 }
 
 interface Particle {
@@ -211,6 +217,8 @@ export class MultiplayerBossRushEngine {
       y: this.GROUND_Y - height,
       width,
       height,
+      baseWidth: width,
+      baseHeight: height,
       health: this.difficultySettings.bossMaxHealth,
       maxHealth: this.difficultySettings.bossMaxHealth,
       velocityX: 0,
@@ -236,6 +244,10 @@ export class MultiplayerBossRushEngine {
         isWindingUp: false,
       },
       punchCooldown: this.difficultySettings.bossPunchCooldownBase,
+      isTransforming: false,
+      transformTimer: 0,
+      transformScale: 1,
+      enraged: false,
     };
   }
 
@@ -467,10 +479,23 @@ export class MultiplayerBossRushEngine {
   private updateBoss(deltaTime: number) {
     // Phase changes based on health
     const healthPercent = this.boss.health / this.boss.maxHealth;
+    const previousPhase = this.boss.phase;
+    
     if (healthPercent <= 0.3) {
       this.boss.phase = 3;
     } else if (healthPercent <= 0.6) {
       this.boss.phase = 2;
+    }
+
+    // Trigger transformation when entering phase 3 (enraged mode)
+    if (this.boss.phase === 3 && previousPhase !== 3 && !this.boss.enraged) {
+      this.triggerEnragedTransformation();
+    }
+
+    // Handle transformation animation
+    if (this.boss.isTransforming) {
+      this.updateTransformation(deltaTime);
+      return; // Don't do other updates during transformation
     }
 
     // Hit flash
@@ -532,16 +557,18 @@ export class MultiplayerBossRushEngine {
           this.boss.targetX = Math.random() * (this.canvas.width - this.boss.width);
         }
 
-        // Jump towards target
+        // Jump towards target - faster when enraged
         const dx = this.boss.targetX - this.boss.x;
-        const baseJumpSpeed = 200 * this.difficultySettings.bossSpeedMultiplier;
+        const enragedMultiplier = this.boss.enraged ? 1.5 : 1;
+        const baseJumpSpeed = 200 * this.difficultySettings.bossSpeedMultiplier * enragedMultiplier;
         const jumpSpeed = baseJumpSpeed + this.boss.phase * 80;
         this.boss.velocityX = Math.sign(dx) * Math.min(Math.abs(dx) * 2, jumpSpeed);
-        this.boss.velocityY = this.difficultySettings.bossJumpForce - this.boss.phase * 80;
+        this.boss.velocityY = (this.difficultySettings.bossJumpForce - this.boss.phase * 80) * enragedMultiplier;
         this.boss.isJumping = true;
         
-        // Cooldown based on phase and difficulty
-        this.boss.jumpCooldown = this.difficultySettings.bossJumpCooldownBase - this.boss.phase * 0.3;
+        // Cooldown based on phase and difficulty - much faster when enraged
+        const enragedCooldownMultiplier = this.boss.enraged ? 0.5 : 1;
+        this.boss.jumpCooldown = (this.difficultySettings.bossJumpCooldownBase - this.boss.phase * 0.3) * enragedCooldownMultiplier;
       }
     }
 
@@ -589,8 +616,110 @@ export class MultiplayerBossRushEngine {
     }
   }
 
+  private triggerEnragedTransformation() {
+    this.boss.isTransforming = true;
+    this.boss.transformTimer = 2.0; // 2 second transformation
+    this.boss.isJumping = false;
+    this.boss.velocityX = 0;
+    this.boss.velocityY = 0;
+    this.boss.fistPunch.active = false;
+    this.boss.fistPunch.isWindingUp = false;
+    
+    // Play dramatic sound
+    this.playSound(100, 0.5, 'sawtooth');
+    
+    // Explosion of particles
+    for (let i = 0; i < 30; i++) {
+      this.particles.push({
+        x: this.boss.x + this.boss.width / 2,
+        y: this.boss.y + this.boss.height / 2,
+        velocityX: (Math.random() - 0.5) * 400,
+        velocityY: (Math.random() - 0.5) * 400,
+        life: 1.5,
+        maxLife: 1.5,
+        color: Math.random() > 0.5 ? '#FF4444' : '#FF8800',
+        size: 8 + Math.random() * 8,
+      });
+    }
+  }
+
+  private updateTransformation(deltaTime: number) {
+    this.boss.transformTimer -= deltaTime;
+    
+    const progress = 1 - (this.boss.transformTimer / 2.0);
+    
+    // Pulsing scale during transformation
+    const pulseScale = 1 + Math.sin(progress * Math.PI * 6) * 0.3;
+    this.boss.scaleX = pulseScale;
+    this.boss.scaleY = pulseScale;
+    
+    // Gradually increase size
+    const sizeMultiplier = 1 + progress * 0.5; // Grow to 1.5x size
+    this.boss.width = this.boss.baseWidth * sizeMultiplier;
+    this.boss.height = this.boss.baseHeight * sizeMultiplier;
+    this.boss.transformScale = sizeMultiplier;
+    
+    // Keep boss on ground
+    this.boss.y = this.GROUND_Y - this.boss.height;
+    
+    // Spawn angry particles
+    if (Math.random() < 0.3) {
+      this.particles.push({
+        x: this.boss.x + Math.random() * this.boss.width,
+        y: this.boss.y + Math.random() * this.boss.height,
+        velocityX: (Math.random() - 0.5) * 100,
+        velocityY: -Math.random() * 150,
+        life: 0.5,
+        maxLife: 0.5,
+        color: '#FF4444',
+        size: 5 + Math.random() * 5,
+      });
+    }
+    
+    // Play rumble sounds
+    if (Math.random() < 0.1) {
+      this.playSound(80 + Math.random() * 40, 0.2, 'sawtooth');
+    }
+    
+    // Finish transformation
+    if (this.boss.transformTimer <= 0) {
+      this.boss.isTransforming = false;
+      this.boss.enraged = true;
+      this.boss.scaleX = 1;
+      this.boss.scaleY = 1;
+      
+      // Final size
+      this.boss.width = this.boss.baseWidth * 1.5;
+      this.boss.height = this.boss.baseHeight * 1.5;
+      this.boss.transformScale = 1.5;
+      this.boss.y = this.GROUND_Y - this.boss.height;
+      
+      // Also increase fist punch size
+      this.boss.fistPunch.width = 120;
+      this.boss.fistPunch.height = 60;
+      
+      // Explosion effect
+      for (let i = 0; i < 40; i++) {
+        this.particles.push({
+          x: this.boss.x + this.boss.width / 2,
+          y: this.boss.y + this.boss.height / 2,
+          velocityX: (Math.random() - 0.5) * 500,
+          velocityY: (Math.random() - 0.5) * 500,
+          life: 1,
+          maxLife: 1,
+          color: Math.random() > 0.5 ? '#FF0000' : '#FF6600',
+          size: 10 + Math.random() * 10,
+        });
+      }
+      
+      // Big sound
+      this.playSound(60, 0.6, 'square');
+    }
+  }
+
   private findNearbyPlayer(): Player | null {
-    const punchRange = 200;
+    // Larger punch range when enraged (bigger boss)
+    const punchRange = this.boss.enraged ? 280 : 200;
     const players: Player[] = [];
     
     if (!this.player1.isDead) {
@@ -609,7 +738,8 @@ export class MultiplayerBossRushEngine {
   private startFistPunch(targetPlayer: Player) {
     const punch = this.boss.fistPunch;
     punch.isWindingUp = true;
-    punch.windupTimer = 0.5; // Wind up time to give warning
+    // Faster windup when enraged
+    punch.windupTimer = this.boss.enraged ? 0.3 : 0.5;
     punch.direction = targetPlayer.x < this.boss.x + this.boss.width / 2 ? 'left' : 'right';
     this.playSound(200, 0.2, 'sawtooth'); // Warning sound
     this.config.onSfx?.('punchWindup');
@@ -635,7 +765,9 @@ export class MultiplayerBossRushEngine {
         }
         
         this.playSound(150, 0.3, 'square'); // Punch sound
-        this.boss.punchCooldown = this.difficultySettings.bossPunchCooldownBase - this.boss.phase * 0.4; // Faster in later phases
+        // Faster punch cooldown when enraged
+        const enragedCooldownMultiplier = this.boss.enraged ? 0.4 : 1;
+        this.boss.punchCooldown = (this.difficultySettings.bossPunchCooldownBase - this.boss.phase * 0.4) * enragedCooldownMultiplier;
       }
     }
     
@@ -871,12 +1003,27 @@ export class MultiplayerBossRushEngine {
       ctx.globalAlpha = 0.5 + Math.sin(performance.now() * 0.05) * 0.5;
     }
 
+    // Enraged color overlay
+    const isEnragedOrTransforming = boss.enraged || boss.isTransforming;
+    
     const img = this.images['goopy'];
     if (img) {
+      // Draw base image
       ctx.drawImage(img, boss.x, boss.y, boss.width, boss.height);
+      
+      // Apply red tint for enraged mode
+      if (isEnragedOrTransforming) {
+        ctx.globalCompositeOperation = 'source-atop';
+        ctx.fillStyle = boss.isTransforming 
+          ? `rgba(255, ${Math.floor(100 + Math.sin(performance.now() * 0.01) * 50)}, 0, 0.5)`
+          : 'rgba(255, 50, 50, 0.4)';
+        ctx.fillRect(boss.x, boss.y, boss.width, boss.height);
+        ctx.globalCompositeOperation = 'source-over';
+      }
     } else {
-      // Fallback: draw a blue slime circle
-      ctx.fillStyle = '#4A90D9';
+      // Fallback: draw slime circle (blue or red based on enraged)
+      const baseColor = isEnragedOrTransforming ? '#CC2200' : '#4A90D9';
+      ctx.fillStyle = baseColor;
       ctx.beginPath();
       ctx.ellipse(
         boss.x + boss.width / 2,
@@ -920,11 +1067,30 @@ export class MultiplayerBossRushEngine {
     // Render fist punch
     this.renderFistPunch();
 
-    // Boss name
-    ctx.fillStyle = 'white';
+    // Boss name with enraged indicator
+    ctx.fillStyle = boss.enraged ? '#FF4444' : 'white';
     ctx.font = 'bold 16px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('GOOPY LE GRANDE', boss.x + boss.width / 2, boss.y - 10);
+    const bossName = boss.enraged ? '💀 GOOPY LE GRANDE 💀' : '🫧 GOOPY LE GRANDE 🫧';
+    ctx.fillText(bossName, boss.x + boss.width / 2, boss.y - 10);
+    
+    // Enraged visual effect - pulsing aura
+    if (boss.enraged && !boss.isTransforming) {
+      ctx.save();
+      ctx.globalAlpha = 0.2 + Math.sin(performance.now() * 0.005) * 0.1;
+      ctx.strokeStyle = '#FF0000';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(
+        boss.x + boss.width / 2,
+        boss.y + boss.height / 2,
+        boss.width / 2 + 10,
+        boss.height / 2 + 10,
+        0, 0, Math.PI * 2
+      );
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   private renderFistPunch() {
