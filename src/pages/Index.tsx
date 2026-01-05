@@ -5,6 +5,7 @@ import { Game } from '@/components/Game';
 import { BossRushGame } from '@/components/BossRushGame';
 import { MultiplayerCharacterSelect } from '@/components/MultiplayerCharacterSelect';
 import { MultiplayerFighter } from '@/components/MultiplayerFighter';
+import { MultiplayerBossRush } from '@/components/MultiplayerBossRush';
 import { Character } from '@/hooks/useCharacters';
 
 const Index = () => {
@@ -12,8 +13,8 @@ const Index = () => {
   const [selectedMode, setSelectedMode] = useState<GameMode | null>(null);
   const [multiplayerPlayers, setMultiplayerPlayers] = useState<{ player1: Character; player2: Character } | null>(null);
 
-  // Multiplayer character selection
-  if (selectedMode === 'multiplayer-fighter' && !multiplayerPlayers) {
+  // Multiplayer character selection (for fighter or co-op boss rush)
+  if ((selectedMode === 'multiplayer-fighter' || selectedMode === 'multiplayer-boss-rush') && !multiplayerPlayers) {
     return (
       <MultiplayerCharacterSelect
         onStartGame={(player1, player2) => setMultiplayerPlayers({ player1, player2 })}
@@ -29,6 +30,21 @@ const Index = () => {
   if (selectedMode === 'multiplayer-fighter' && multiplayerPlayers) {
     return (
       <MultiplayerFighter
+        player1Character={multiplayerPlayers.player1}
+        player2Character={multiplayerPlayers.player2}
+        onBack={() => {
+          setMultiplayerPlayers(null);
+          setSelectedMode(null);
+          setSelectedCharacter(null);
+        }}
+      />
+    );
+  }
+
+  // Multiplayer boss rush (co-op vs Goopy Le Grande)
+  if (selectedMode === 'multiplayer-boss-rush' && multiplayerPlayers) {
+    return (
+      <MultiplayerBossRush
         player1Character={multiplayerPlayers.player1}
         player2Character={multiplayerPlayers.player2}
         onBack={() => {

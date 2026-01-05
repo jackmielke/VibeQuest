@@ -1,0 +1,791 @@
+// Multiplayer Boss Rush Engine - Co-op boss fight with Goopy Le Grande
+
+export interface MultiplayerBossRushConfig {
+  onScoreUpdate: (score: number) => void;
+  onPlayerHit: (player: 1 | 2, livesRemaining: number) => void;
+  onGameOver: () => void;
+  onVictory: () => void;
+  onBossHealthUpdate: (health: number, maxHealth: number) => void;
+}
+
+interface Projectile {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  velocityX: number;
+  velocityY: number;
+  isPlayerProjectile: boolean;
+  playerId?: 1 | 2;
+  active: boolean;
+}
+
+interface Player {
+  id: 1 | 2;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  velocityX: number;
+  velocityY: number;
+  isJumping: boolean;
+  direction: 'left' | 'right';
+  shootCooldown: number;
+  isInvulnerable: boolean;
+  invulnerabilityTimer: number;
+  lives: number;
+  isDead: boolean;
+}
+
+interface GoopyBoss {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  health: number;
+  maxHealth: number;
+  velocityX: number;
+  velocityY: number;
+  isJumping: boolean;
+  isSquashing: boolean;
+  squashTimer: number;
+  targetX: number;
+  jumpCooldown: number;
+  hitFlash: number;
+  phase: number;
+  scaleX: number;
+  scaleY: number;
+}
+
+interface Particle {
+  x: number;
+  y: number;
+  velocityX: number;
+  velocityY: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  size: number;
+}
+
+export class MultiplayerBossRushEngine {
+  private canvas: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  private config: MultiplayerBossRushConfig;
+  private animationId: number | null = null;
+  private keys: { [key: string]: boolean } = {};
+  private images: { [key: string]: HTMLImageElement } = {};
+  private audioContext: AudioContext | null = null;
+  private lastTime = 0;
+
+  // Game state
+  private player1: Player;
+  private player2: Player;
+  private boss: GoopyBoss;
+  private projectiles: Projectile[] = [];
+  private particles: Particle[] = [];
+  private score = 0;
+  private gameStarted = false;
+
+  // Constants
+  private readonly GRAVITY = 1500;
+  private readonly JUMP_FORCE = -700;
+  private readonly MOVE_SPEED = 350;
+  private readonly SHOOT_COOLDOWN = 0.18;
+  private readonly PROJECTILE_SPEED = 550;
+  private readonly GROUND_Y = 450;
+  private readonly BOSS_JUMP_FORCE = -900;
+  private readonly BOSS_MAX_HEALTH = 300;
+
+  constructor(canvas: HTMLCanvasElement, config: MultiplayerBossRushConfig) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d')!;
+    this.config = config;
+
+    this.player1 = this.createPlayer(1, 100);
+    this.player2 = this.createPlayer(2, 200);
+    this.boss = this.createBoss();
+    this.setupEventListeners();
+    this.initAudio();
+  }
+
+  private createPlayer(id: 1 | 2, startX: number): Player {
+    return {
+      id,
+      x: startX,
+      y: this.GROUND_Y - 60,
+      width: 50,
+      height: 60,
+      velocityX: 0,
+      velocityY: 0,
+      isJumping: false,
+      direction: 'right',
+      shootCooldown: 0,
+      isInvulnerable: false,
+      invulnerabilityTimer: 0,
+      lives: 3,
+      isDead: false,
+    };
+  }
+
+  private createBoss(): GoopyBoss {
+    const width = 120;
+    const height = 120;
+    return {
+      x: this.canvas.width / 2 - width / 2,
+      y: this.GROUND_Y - height,
+      width,
+      height,
+      health: this.BOSS_MAX_HEALTH,
+      maxHealth: this.BOSS_MAX_HEALTH,
+      velocityX: 0,
+      velocityY: 0,
+      isJumping: false,
+      isSquashing: false,
+      squashTimer: 0,
+      targetX: this.canvas.width / 2,
+      jumpCooldown: 2,
+      hitFlash: 0,
+      phase: 1,
+      scaleX: 1,
+      scaleY: 1,
+    };
+  }
+
+  private initAudio() {
+    try {
+      this.audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
+    } catch (e) {
+      console.warn('Web Audio API not supported');
+    }
+  }
+
+  private playSound(freq: number, duration: number, type: OscillatorType = 'square') {
+    if (!this.audioContext) return;
+    const osc = this.audioContext.createOscillator();
+    const gain = this.audioContext.createGain();
+    osc.connect(gain);
+    gain.connect(this.audioContext.destination);
+    osc.frequency.setValueAtTime(freq, this.audioContext.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(freq / 2, this.audioContext.currentTime + duration);
+    osc.type = type;
+    gain.gain.setValueAtTime(0.1, this.audioContext.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + duration);
+    osc.start();
+    osc.stop(this.audioContext.currentTime + duration);
+  }
+
+  private playBounceSound() {
+    this.playSound(150, 0.2, 'sine');
+  }
+
+  private setupEventListeners() {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      this.keys[e.code] = true;
+      if (['Space', 'ArrowUp', 'KeyW'].includes(e.code)) {
+        e.preventDefault();
+      }
+    };
+
+    const handleKeyUp = (e: KeyboardEvent) => {
+      this.keys[e.code] = false;
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+  }
+
+  async loadImage(src: string, key: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        this.images[key] = img;
+        resolve();
+      };
+      img.onerror = reject;
+      img.src = src;
+    });
+  }
+
+  async init() {
+    this.player1 = this.createPlayer(1, 100);
+    this.player2 = this.createPlayer(2, 200);
+    this.boss = this.createBoss();
+    this.score = 0;
+    this.projectiles = [];
+    this.particles = [];
+    this.gameStarted = false;
+    this.config.onBossHealthUpdate(this.boss.health, this.boss.maxHealth);
+  }
+
+  start() {
+    this.gameStarted = true;
+    this.lastTime = performance.now();
+    this.gameLoop(this.lastTime);
+  }
+
+  stop() {
+    if (this.animationId) {
+      cancelAnimationFrame(this.animationId);
+      this.animationId = null;
+    }
+  }
+
+  restart() {
+    this.stop();
+    this.init();
+    this.start();
+  }
+
+  private gameLoop(currentTime: number) {
+    const deltaTime = Math.min((currentTime - this.lastTime) / 1000, 0.05);
+    this.lastTime = currentTime;
+
+    this.update(deltaTime);
+    this.render();
+
+    this.animationId = requestAnimationFrame((t) => this.gameLoop(t));
+  }
+
+  private update(deltaTime: number) {
+    this.handleInput(deltaTime);
+    this.updatePlayer(this.player1, deltaTime);
+    this.updatePlayer(this.player2, deltaTime);
+    this.updateBoss(deltaTime);
+    this.updateProjectiles(deltaTime);
+    this.updateParticles(deltaTime);
+    this.checkCollisions();
+    this.checkGameState();
+  }
+
+  private handleInput(deltaTime: number) {
+    // Player 1: WASD + Space to shoot
+    if (!this.player1.isDead) {
+      if (this.keys['KeyA']) {
+        this.player1.velocityX = -this.MOVE_SPEED;
+        this.player1.direction = 'left';
+      } else if (this.keys['KeyD']) {
+        this.player1.velocityX = this.MOVE_SPEED;
+        this.player1.direction = 'right';
+      } else {
+        this.player1.velocityX *= 0.8;
+      }
+
+      if (this.keys['KeyW'] && !this.player1.isJumping) {
+        this.player1.velocityY = this.JUMP_FORCE;
+        this.player1.isJumping = true;
+      }
+
+      if (this.keys['Space'] && this.player1.shootCooldown <= 0) {
+        this.shoot(this.player1);
+        this.player1.shootCooldown = this.SHOOT_COOLDOWN;
+      }
+    }
+
+    // Player 2: Arrow keys + Enter to shoot
+    if (!this.player2.isDead) {
+      if (this.keys['ArrowLeft']) {
+        this.player2.velocityX = -this.MOVE_SPEED;
+        this.player2.direction = 'left';
+      } else if (this.keys['ArrowRight']) {
+        this.player2.velocityX = this.MOVE_SPEED;
+        this.player2.direction = 'right';
+      } else {
+        this.player2.velocityX *= 0.8;
+      }
+
+      if (this.keys['ArrowUp'] && !this.player2.isJumping) {
+        this.player2.velocityY = this.JUMP_FORCE;
+        this.player2.isJumping = true;
+      }
+
+      if (this.keys['Enter'] && this.player2.shootCooldown <= 0) {
+        this.shoot(this.player2);
+        this.player2.shootCooldown = this.SHOOT_COOLDOWN;
+      }
+    }
+
+    // Update cooldowns
+    if (this.player1.shootCooldown > 0) this.player1.shootCooldown -= deltaTime;
+    if (this.player2.shootCooldown > 0) this.player2.shootCooldown -= deltaTime;
+  }
+
+  private shoot(player: Player) {
+    this.playSound(800, 0.1);
+
+    const projectile: Projectile = {
+      x: player.direction === 'right' ? player.x + player.width : player.x - 15,
+      y: player.y + player.height / 2 - 7,
+      width: 15,
+      height: 15,
+      velocityX: player.direction === 'right' ? this.PROJECTILE_SPEED : -this.PROJECTILE_SPEED,
+      velocityY: 0,
+      isPlayerProjectile: true,
+      playerId: player.id,
+      active: true,
+    };
+
+    this.projectiles.push(projectile);
+
+    // Muzzle flash
+    for (let i = 0; i < 4; i++) {
+      this.particles.push({
+        x: projectile.x,
+        y: projectile.y + 7,
+        velocityX: (Math.random() - 0.5) * 80 + (player.direction === 'right' ? 40 : -40),
+        velocityY: (Math.random() - 0.5) * 80,
+        life: 0.15,
+        maxLife: 0.15,
+        color: player.id === 1 ? '#FFD700' : '#00FFFF',
+        size: 3 + Math.random() * 3,
+      });
+    }
+  }
+
+  private updatePlayer(player: Player, deltaTime: number) {
+    if (player.isDead) return;
+
+    player.velocityY += this.GRAVITY * deltaTime;
+    player.x += player.velocityX * deltaTime;
+    player.y += player.velocityY * deltaTime;
+
+    // Ground collision
+    if (player.y + player.height > this.GROUND_Y) {
+      player.y = this.GROUND_Y - player.height;
+      player.velocityY = 0;
+      player.isJumping = false;
+    }
+
+    // Screen bounds
+    if (player.x < 0) player.x = 0;
+    if (player.x + player.width > this.canvas.width) {
+      player.x = this.canvas.width - player.width;
+    }
+
+    // Invulnerability
+    if (player.isInvulnerable) {
+      player.invulnerabilityTimer -= deltaTime;
+      if (player.invulnerabilityTimer <= 0) {
+        player.isInvulnerable = false;
+      }
+    }
+  }
+
+  private updateBoss(deltaTime: number) {
+    // Phase changes based on health
+    const healthPercent = this.boss.health / this.boss.maxHealth;
+    if (healthPercent <= 0.3) {
+      this.boss.phase = 3;
+    } else if (healthPercent <= 0.6) {
+      this.boss.phase = 2;
+    }
+
+    // Hit flash
+    if (this.boss.hitFlash > 0) {
+      this.boss.hitFlash -= deltaTime;
+    }
+
+    // Squash animation after landing
+    if (this.boss.isSquashing) {
+      this.boss.squashTimer -= deltaTime;
+      // Squash: wide and short
+      const squashProgress = 1 - (this.boss.squashTimer / 0.3);
+      if (squashProgress < 0.5) {
+        // Squashing down
+        this.boss.scaleX = 1 + squashProgress * 0.6;
+        this.boss.scaleY = 1 - squashProgress * 0.4;
+      } else {
+        // Bouncing back
+        const bounceProgress = (squashProgress - 0.5) * 2;
+        this.boss.scaleX = 1.3 - bounceProgress * 0.3;
+        this.boss.scaleY = 0.6 + bounceProgress * 0.4;
+      }
+      
+      if (this.boss.squashTimer <= 0) {
+        this.boss.isSquashing = false;
+        this.boss.scaleX = 1;
+        this.boss.scaleY = 1;
+      }
+    }
+
+    // Jumping AI
+    this.boss.jumpCooldown -= deltaTime;
+
+    if (!this.boss.isJumping && !this.boss.isSquashing && this.boss.jumpCooldown <= 0) {
+      // Pick a target - aim for a player or random spot
+      const targets: { x: number }[] = [];
+      if (!this.player1.isDead) targets.push(this.player1);
+      if (!this.player2.isDead) targets.push(this.player2);
+      
+      if (targets.length > 0) {
+        const target = targets[Math.floor(Math.random() * targets.length)];
+        this.boss.targetX = target.x + (Math.random() - 0.5) * 100;
+      } else {
+        this.boss.targetX = Math.random() * (this.canvas.width - this.boss.width);
+      }
+
+      // Jump towards target
+      const dx = this.boss.targetX - this.boss.x;
+      const jumpSpeed = 200 + this.boss.phase * 100; // Faster in later phases
+      this.boss.velocityX = Math.sign(dx) * Math.min(Math.abs(dx) * 2, jumpSpeed);
+      this.boss.velocityY = this.BOSS_JUMP_FORCE - this.boss.phase * 100;
+      this.boss.isJumping = true;
+      
+      // Cooldown based on phase
+      this.boss.jumpCooldown = 2 - this.boss.phase * 0.4;
+    }
+
+    // Apply physics
+    if (this.boss.isJumping) {
+      this.boss.velocityY += this.GRAVITY * deltaTime;
+      this.boss.x += this.boss.velocityX * deltaTime;
+      this.boss.y += this.boss.velocityY * deltaTime;
+
+      // Screen bounds
+      if (this.boss.x < 0) {
+        this.boss.x = 0;
+        this.boss.velocityX *= -0.5;
+      }
+      if (this.boss.x + this.boss.width > this.canvas.width) {
+        this.boss.x = this.canvas.width - this.boss.width;
+        this.boss.velocityX *= -0.5;
+      }
+
+      // Ground collision - land and squash
+      if (this.boss.y + this.boss.height >= this.GROUND_Y) {
+        this.boss.y = this.GROUND_Y - this.boss.height;
+        this.boss.velocityY = 0;
+        this.boss.velocityX = 0;
+        this.boss.isJumping = false;
+        this.boss.isSquashing = true;
+        this.boss.squashTimer = 0.3;
+        this.playBounceSound();
+
+        // Impact particles
+        for (let i = 0; i < 10; i++) {
+          this.particles.push({
+            x: this.boss.x + this.boss.width / 2 + (Math.random() - 0.5) * this.boss.width,
+            y: this.GROUND_Y,
+            velocityX: (Math.random() - 0.5) * 200,
+            velocityY: -Math.random() * 150,
+            life: 0.4,
+            maxLife: 0.4,
+            color: '#4A90D9',
+            size: 5 + Math.random() * 5,
+          });
+        }
+      }
+    }
+  }
+
+  private updateProjectiles(deltaTime: number) {
+    for (const p of this.projectiles) {
+      if (!p.active) continue;
+
+      p.x += p.velocityX * deltaTime;
+      p.y += p.velocityY * deltaTime;
+
+      // Remove if off screen
+      if (p.x < -20 || p.x > this.canvas.width + 20 || p.y < -20 || p.y > this.canvas.height + 20) {
+        p.active = false;
+      }
+    }
+
+    this.projectiles = this.projectiles.filter(p => p.active);
+  }
+
+  private updateParticles(deltaTime: number) {
+    for (const p of this.particles) {
+      p.x += p.velocityX * deltaTime;
+      p.y += p.velocityY * deltaTime;
+      p.velocityY += 300 * deltaTime; // Gravity on particles
+      p.life -= deltaTime;
+    }
+
+    this.particles = this.particles.filter(p => p.life > 0);
+  }
+
+  private checkCollisions() {
+    // Player projectiles hitting boss
+    for (const p of this.projectiles) {
+      if (!p.active || !p.isPlayerProjectile) continue;
+
+      if (this.rectIntersect(p, this.boss)) {
+        p.active = false;
+        this.boss.health -= 5;
+        this.boss.hitFlash = 0.1;
+        this.score += 10;
+        this.config.onScoreUpdate(this.score);
+        this.config.onBossHealthUpdate(this.boss.health, this.boss.maxHealth);
+        this.playSound(300, 0.15, 'triangle');
+
+        // Hit particles
+        for (let i = 0; i < 5; i++) {
+          this.particles.push({
+            x: p.x,
+            y: p.y,
+            velocityX: (Math.random() - 0.5) * 150,
+            velocityY: (Math.random() - 0.5) * 150,
+            life: 0.3,
+            maxLife: 0.3,
+            color: '#4A90D9',
+            size: 4 + Math.random() * 4,
+          });
+        }
+      }
+    }
+
+    // Boss hitting players
+    const checkPlayerBossCollision = (player: Player) => {
+      if (player.isDead || player.isInvulnerable) return;
+
+      if (this.rectIntersect(player, this.boss)) {
+        this.playerHit(player);
+      }
+    };
+
+    checkPlayerBossCollision(this.player1);
+    checkPlayerBossCollision(this.player2);
+  }
+
+  private playerHit(player: Player) {
+    player.lives--;
+    player.isInvulnerable = true;
+    player.invulnerabilityTimer = 2;
+    this.config.onPlayerHit(player.id, player.lives);
+    this.playSound(200, 0.3, 'sawtooth');
+
+    // Knockback
+    player.velocityY = -400;
+    player.velocityX = player.x < this.boss.x ? -300 : 300;
+
+    if (player.lives <= 0) {
+      player.isDead = true;
+    }
+  }
+
+  private checkGameState() {
+    // Victory
+    if (this.boss.health <= 0) {
+      this.config.onVictory();
+      this.stop();
+      return;
+    }
+
+    // Game over if both players dead
+    if (this.player1.isDead && this.player2.isDead) {
+      this.config.onGameOver();
+      this.stop();
+    }
+  }
+
+  private rectIntersect(a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }): boolean {
+    return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+  }
+
+  private render() {
+    const ctx = this.ctx;
+
+    // Background gradient
+    const gradient = ctx.createLinearGradient(0, 0, 0, this.canvas.height);
+    gradient.addColorStop(0, '#1a1a2e');
+    gradient.addColorStop(1, '#16213e');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+
+    // Ground
+    ctx.fillStyle = '#2d4a3e';
+    ctx.fillRect(0, this.GROUND_Y, this.canvas.width, this.canvas.height - this.GROUND_Y);
+    ctx.fillStyle = '#3d5a4e';
+    ctx.fillRect(0, this.GROUND_Y, this.canvas.width, 5);
+
+    // Particles (behind entities)
+    for (const p of this.particles) {
+      ctx.globalAlpha = p.life / p.maxLife;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Boss
+    this.renderBoss();
+
+    // Players
+    this.renderPlayer(this.player1, '#FFD700');
+    this.renderPlayer(this.player2, '#00FFFF');
+
+    // Projectiles
+    for (const p of this.projectiles) {
+      if (!p.active) continue;
+      
+      const img = this.images['projectile'];
+      if (img) {
+        ctx.drawImage(img, p.x, p.y, p.width, p.height);
+      } else {
+        ctx.fillStyle = p.playerId === 1 ? '#FFD700' : '#00FFFF';
+        ctx.beginPath();
+        ctx.arc(p.x + p.width / 2, p.y + p.height / 2, p.width / 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // UI
+    this.renderUI();
+  }
+
+  private renderBoss() {
+    const ctx = this.ctx;
+    const boss = this.boss;
+
+    ctx.save();
+    
+    // Apply squash/stretch transformation
+    const centerX = boss.x + boss.width / 2;
+    const bottomY = boss.y + boss.height;
+    
+    ctx.translate(centerX, bottomY);
+    ctx.scale(boss.scaleX, boss.scaleY);
+    ctx.translate(-centerX, -bottomY);
+
+    // Hit flash
+    if (boss.hitFlash > 0) {
+      ctx.globalAlpha = 0.5 + Math.sin(performance.now() * 0.05) * 0.5;
+    }
+
+    const img = this.images['goopy'];
+    if (img) {
+      ctx.drawImage(img, boss.x, boss.y, boss.width, boss.height);
+    } else {
+      // Fallback: draw a blue slime circle
+      ctx.fillStyle = '#4A90D9';
+      ctx.beginPath();
+      ctx.ellipse(
+        boss.x + boss.width / 2,
+        boss.y + boss.height / 2,
+        boss.width / 2,
+        boss.height / 2,
+        0, 0, Math.PI * 2
+      );
+      ctx.fill();
+
+      // Face
+      ctx.fillStyle = 'white';
+      ctx.beginPath();
+      ctx.ellipse(boss.x + boss.width * 0.35, boss.y + boss.height * 0.4, 15, 18, 0, 0, Math.PI * 2);
+      ctx.ellipse(boss.x + boss.width * 0.65, boss.y + boss.height * 0.4, 15, 18, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Pupils
+      ctx.fillStyle = 'black';
+      ctx.beginPath();
+      ctx.ellipse(boss.x + boss.width * 0.35, boss.y + boss.height * 0.42, 8, 10, 0, 0, Math.PI * 2);
+      ctx.ellipse(boss.x + boss.width * 0.65, boss.y + boss.height * 0.42, 8, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Smile
+      ctx.strokeStyle = '#2a5080';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(boss.x + boss.width / 2, boss.y + boss.height * 0.55, 25, 0.1, Math.PI - 0.1);
+      ctx.stroke();
+
+      // Nose
+      ctx.fillStyle = '#c44';
+      ctx.beginPath();
+      ctx.ellipse(boss.x + boss.width / 2, boss.y + boss.height * 0.5, 6, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+
+    // Boss name
+    ctx.fillStyle = 'white';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('GOOPY LE GRANDE', boss.x + boss.width / 2, boss.y - 10);
+  }
+
+  private renderPlayer(player: Player, accentColor: string) {
+    if (player.isDead) return;
+
+    const ctx = this.ctx;
+
+    // Invulnerability flicker
+    if (player.isInvulnerable && Math.floor(performance.now() / 100) % 2 === 0) {
+      ctx.globalAlpha = 0.5;
+    }
+
+    const img = this.images[`player${player.id}`];
+    if (img) {
+      ctx.save();
+      if (player.direction === 'left') {
+        ctx.translate(player.x + player.width, 0);
+        ctx.scale(-1, 1);
+        ctx.drawImage(img, 0, player.y, player.width, player.height);
+      } else {
+        ctx.drawImage(img, player.x, player.y, player.width, player.height);
+      }
+      ctx.restore();
+    } else {
+      // Fallback rectangle
+      ctx.fillStyle = accentColor;
+      ctx.fillRect(player.x, player.y, player.width, player.height);
+    }
+
+    ctx.globalAlpha = 1;
+
+    // Player indicator
+    ctx.fillStyle = accentColor;
+    ctx.font = 'bold 12px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`P${player.id}`, player.x + player.width / 2, player.y - 5);
+  }
+
+  private renderUI() {
+    const ctx = this.ctx;
+
+    // Boss health bar
+    const barWidth = 400;
+    const barHeight = 20;
+    const barX = (this.canvas.width - barWidth) / 2;
+    const barY = 20;
+
+    ctx.fillStyle = '#333';
+    ctx.fillRect(barX, barY, barWidth, barHeight);
+
+    const healthPercent = Math.max(0, this.boss.health / this.boss.maxHealth);
+    ctx.fillStyle = healthPercent > 0.3 ? '#4A90D9' : '#ff4444';
+    ctx.fillRect(barX, barY, barWidth * healthPercent, barHeight);
+
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(barX, barY, barWidth, barHeight);
+
+    ctx.fillStyle = 'white';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`GOOPY LE GRANDE - Phase ${this.boss.phase}`, this.canvas.width / 2, barY + barHeight + 20);
+
+    // Player 1 lives (left)
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#FFD700';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.fillText(`P1: ${'❤️'.repeat(this.player1.lives)}${this.player1.isDead ? ' DEAD' : ''}`, 20, 30);
+
+    // Player 2 lives (right)
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#00FFFF';
+    ctx.fillText(`P2: ${'❤️'.repeat(this.player2.lives)}${this.player2.isDead ? ' DEAD' : ''}`, this.canvas.width - 20, 30);
+
+    // Score
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'white';
+    ctx.fillText(`Score: ${this.score}`, this.canvas.width / 2, this.canvas.height - 20);
+  }
+
+  getScore(): number {
+    return this.score;
+  }
+}

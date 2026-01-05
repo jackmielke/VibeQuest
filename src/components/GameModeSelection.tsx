@@ -1,6 +1,6 @@
 import landingBackground from '@/assets/landing-background.png';
 
-export type GameMode = 'classic' | 'zombie' | 'candy-run' | 'boss-rush' | 'multiplayer-fighter';
+export type GameMode = 'classic' | 'zombie' | 'candy-run' | 'boss-rush' | 'multiplayer-fighter' | 'multiplayer-boss-rush';
 
 interface GameModeSelectionProps {
   onSelectMode: (mode: GameMode) => void;
@@ -72,11 +72,21 @@ export const GameModeSelection = ({ onSelectMode, onBack }: GameModeSelectionPro
 
             <button 
               onClick={() => onSelectMode('multiplayer-fighter')}
-              className="game-button text-xl px-8 py-12 hover:scale-105 transition-all shadow-lg bg-gradient-to-r from-cyan-500 to-orange-500 flex flex-col items-center gap-4 md:col-span-3">
+              className="game-button text-xl px-8 py-12 hover:scale-105 transition-all shadow-lg bg-gradient-to-r from-cyan-500 to-orange-500 flex flex-col items-center gap-4">
               <span className="text-6xl">⚔️</span>
               <div>
                 <p className="text-2xl font-bold">2P Fighter</p>
                 <p className="text-sm text-white/80 mt-2">Local multiplayer battle!</p>
+              </div>
+            </button>
+
+            <button 
+              onClick={() => onSelectMode('multiplayer-boss-rush')}
+              className="game-button text-xl px-8 py-12 hover:scale-105 transition-all shadow-lg bg-gradient-to-r from-blue-500 to-cyan-400 flex flex-col items-center gap-4 md:col-span-3">
+              <span className="text-6xl">🫧</span>
+              <div>
+                <p className="text-2xl font-bold">Co-op Boss Rush</p>
+                <p className="text-sm text-white/80 mt-2">Team up vs Goopy Le Grande!</p>
               </div>
             </button>
           </div>
