@@ -126,15 +126,18 @@ export const MultiplayerBossRush = ({ player1Character, player2Character, onBack
                     <p className="text-yellow-400 font-bold mb-2">Player 1</p>
                     <p>🎮 WASD to move</p>
                     <p>⬆️ W to jump</p>
+                    <p>⬇️ S to duck</p>
                     <p>💥 Space to shoot</p>
                   </div>
                   <div className="bg-cyan-500/20 rounded-xl p-3">
                     <p className="text-cyan-400 font-bold mb-2">Player 2</p>
                     <p>🎮 Arrow keys to move</p>
                     <p>⬆️ Up to jump</p>
+                    <p>⬇️ Down to duck</p>
                     <p>💥 Enter to shoot</p>
                   </div>
                 </div>
+                <p className="text-sm text-white/60 mt-2">💡 Duck to dodge Goopy's fist punch!</p>
               </>
             )}
             <div className="flex gap-4 justify-center">

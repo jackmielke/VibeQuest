@@ -29,12 +29,25 @@ interface Player {
   velocityX: number;
   velocityY: number;
   isJumping: boolean;
+  isDucking: boolean;
   direction: 'left' | 'right';
   shootCooldown: number;
   isInvulnerable: boolean;
   invulnerabilityTimer: number;
   lives: number;
   isDead: boolean;
+}
+
+interface FistPunch {
+  active: boolean;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  direction: 'left' | 'right';
+  timer: number;
+  windupTimer: number;
+  isWindingUp: boolean;
 }
 
 interface GoopyBoss {
@@ -55,6 +68,8 @@ interface GoopyBoss {
   phase: number;
   scaleX: number;
   scaleY: number;
+  fistPunch: FistPunch;
+  punchCooldown: number;
 }
 
 interface Particle {
@@ -119,6 +134,7 @@ export class MultiplayerBossRushEngine {
       velocityX: 0,
       velocityY: 0,
       isJumping: false,
+      isDucking: false,
       direction: 'right',
       shootCooldown: 0,
       isInvulnerable: false,
@@ -149,6 +165,18 @@ export class MultiplayerBossRushEngine {
       phase: 1,
       scaleX: 1,
       scaleY: 1,
+      fistPunch: {
+        active: false,
+        x: 0,
+        y: 0,
+        width: 80,
+        height: 40,
+        direction: 'left',
+        timer: 0,
+        windupTimer: 0,
+        isWindingUp: false,
+      },
+      punchCooldown: 3,
     };
   }
 
@@ -259,7 +287,7 @@ export class MultiplayerBossRushEngine {
   }
 
   private handleInput(deltaTime: number) {
-    // Player 1: WASD + Space to shoot
+    // Player 1: WASD + Space to shoot, S to duck
     if (!this.player1.isDead) {
       if (this.keys['KeyA']) {
         this.player1.velocityX = -this.MOVE_SPEED;
@@ -276,13 +304,16 @@ export class MultiplayerBossRushEngine {
         this.player1.isJumping = true;
       }
 
+      // Ducking with S key
+      this.player1.isDucking = this.keys['KeyS'] && !this.player1.isJumping;
+
       if (this.keys['Space'] && this.player1.shootCooldown <= 0) {
         this.shoot(this.player1);
         this.player1.shootCooldown = this.SHOOT_COOLDOWN;
       }
     }
 
-    // Player 2: Arrow keys + Enter to shoot
+    // Player 2: Arrow keys + Enter to shoot, Down to duck
     if (!this.player2.isDead) {
       if (this.keys['ArrowLeft']) {
         this.player2.velocityX = -this.MOVE_SPEED;
@@ -298,6 +329,9 @@ export class MultiplayerBossRushEngine {
         this.player2.velocityY = this.JUMP_FORCE;
         this.player2.isJumping = true;
       }
+
+      // Ducking with Down arrow
+      this.player2.isDucking = this.keys['ArrowDown'] && !this.player2.isJumping;
 
       if (this.keys['Enter'] && this.player2.shootCooldown <= 0) {
         this.shoot(this.player2);
@@ -385,6 +419,9 @@ export class MultiplayerBossRushEngine {
       this.boss.hitFlash -= deltaTime;
     }
 
+    // Update fist punch attack
+    this.updateFistPunch(deltaTime);
+
     // Squash animation after landing
     if (this.boss.isSquashing) {
       this.boss.squashTimer -= deltaTime;
@@ -410,29 +447,42 @@ export class MultiplayerBossRushEngine {
 
     // Jumping AI
     this.boss.jumpCooldown -= deltaTime;
+    this.boss.punchCooldown -= deltaTime;
 
-    if (!this.boss.isJumping && !this.boss.isSquashing && this.boss.jumpCooldown <= 0) {
-      // Pick a target - aim for a player or random spot
-      const targets: { x: number }[] = [];
-      if (!this.player1.isDead) targets.push(this.player1);
-      if (!this.player2.isDead) targets.push(this.player2);
-      
-      if (targets.length > 0) {
-        const target = targets[Math.floor(Math.random() * targets.length)];
-        this.boss.targetX = target.x + (Math.random() - 0.5) * 100;
-      } else {
-        this.boss.targetX = Math.random() * (this.canvas.width - this.boss.width);
+    // Decide to punch or jump
+    if (!this.boss.isJumping && !this.boss.isSquashing && !this.boss.fistPunch.active && !this.boss.fistPunch.isWindingUp) {
+      // Try to punch if cooldown is ready and a player is nearby
+      if (this.boss.punchCooldown <= 0) {
+        const nearbyPlayer = this.findNearbyPlayer();
+        if (nearbyPlayer) {
+          this.startFistPunch(nearbyPlayer);
+        }
       }
-
-      // Jump towards target
-      const dx = this.boss.targetX - this.boss.x;
-      const jumpSpeed = 200 + this.boss.phase * 100; // Faster in later phases
-      this.boss.velocityX = Math.sign(dx) * Math.min(Math.abs(dx) * 2, jumpSpeed);
-      this.boss.velocityY = this.BOSS_JUMP_FORCE - this.boss.phase * 100;
-      this.boss.isJumping = true;
       
-      // Cooldown based on phase
-      this.boss.jumpCooldown = 2 - this.boss.phase * 0.4;
+      // Jump if not punching and cooldown ready
+      if (this.boss.jumpCooldown <= 0 && !this.boss.fistPunch.isWindingUp) {
+        // Pick a target - aim for a player or random spot
+        const targets: { x: number }[] = [];
+        if (!this.player1.isDead) targets.push(this.player1);
+        if (!this.player2.isDead) targets.push(this.player2);
+        
+        if (targets.length > 0) {
+          const target = targets[Math.floor(Math.random() * targets.length)];
+          this.boss.targetX = target.x + (Math.random() - 0.5) * 100;
+        } else {
+          this.boss.targetX = Math.random() * (this.canvas.width - this.boss.width);
+        }
+
+        // Jump towards target
+        const dx = this.boss.targetX - this.boss.x;
+        const jumpSpeed = 200 + this.boss.phase * 100; // Faster in later phases
+        this.boss.velocityX = Math.sign(dx) * Math.min(Math.abs(dx) * 2, jumpSpeed);
+        this.boss.velocityY = this.BOSS_JUMP_FORCE - this.boss.phase * 100;
+        this.boss.isJumping = true;
+        
+        // Cooldown based on phase
+        this.boss.jumpCooldown = 2 - this.boss.phase * 0.4;
+      }
     }
 
     // Apply physics
@@ -474,6 +524,73 @@ export class MultiplayerBossRushEngine {
             size: 5 + Math.random() * 5,
           });
         }
+      }
+    }
+  }
+
+  private findNearbyPlayer(): Player | null {
+    const punchRange = 200;
+    const players: Player[] = [];
+    
+    if (!this.player1.isDead) {
+      const dist = Math.abs(this.player1.x - this.boss.x);
+      if (dist < punchRange) players.push(this.player1);
+    }
+    if (!this.player2.isDead) {
+      const dist = Math.abs(this.player2.x - this.boss.x);
+      if (dist < punchRange) players.push(this.player2);
+    }
+    
+    if (players.length === 0) return null;
+    return players[Math.floor(Math.random() * players.length)];
+  }
+
+  private startFistPunch(targetPlayer: Player) {
+    const punch = this.boss.fistPunch;
+    punch.isWindingUp = true;
+    punch.windupTimer = 0.5; // Wind up time to give warning
+    punch.direction = targetPlayer.x < this.boss.x + this.boss.width / 2 ? 'left' : 'right';
+    this.playSound(200, 0.2, 'sawtooth'); // Warning sound
+  }
+
+  private updateFistPunch(deltaTime: number) {
+    const punch = this.boss.fistPunch;
+    
+    // Wind up phase - boss prepares the punch
+    if (punch.isWindingUp) {
+      punch.windupTimer -= deltaTime;
+      if (punch.windupTimer <= 0) {
+        // Launch the punch!
+        punch.isWindingUp = false;
+        punch.active = true;
+        punch.timer = 0.3; // Punch duration
+        punch.y = this.boss.y + this.boss.height / 2 - punch.height / 2;
+        
+        if (punch.direction === 'left') {
+          punch.x = this.boss.x - punch.width;
+        } else {
+          punch.x = this.boss.x + this.boss.width;
+        }
+        
+        this.playSound(150, 0.3, 'square'); // Punch sound
+        this.boss.punchCooldown = 2.5 - this.boss.phase * 0.5; // Faster in later phases
+      }
+    }
+    
+    // Active punch phase
+    if (punch.active) {
+      punch.timer -= deltaTime;
+      
+      // Update punch position to follow boss
+      punch.y = this.boss.y + this.boss.height / 2 - punch.height / 2;
+      if (punch.direction === 'left') {
+        punch.x = this.boss.x - punch.width;
+      } else {
+        punch.x = this.boss.x + this.boss.width;
+      }
+      
+      if (punch.timer <= 0) {
+        punch.active = false;
       }
     }
   }
@@ -539,13 +656,49 @@ export class MultiplayerBossRushEngine {
     const checkPlayerBossCollision = (player: Player) => {
       if (player.isDead || player.isInvulnerable) return;
 
-      if (this.rectIntersect(player, this.boss)) {
+      if (this.rectIntersect(this.getPlayerHitbox(player), this.boss)) {
         this.playerHit(player);
       }
     };
 
     checkPlayerBossCollision(this.player1);
     checkPlayerBossCollision(this.player2);
+
+    // Fist punch hitting players (can be ducked!)
+    if (this.boss.fistPunch.active) {
+      const checkPunchCollision = (player: Player) => {
+        if (player.isDead || player.isInvulnerable) return;
+        
+        // If player is ducking, they avoid the punch!
+        if (player.isDucking) return;
+        
+        const playerHitbox = this.getPlayerHitbox(player);
+        if (this.rectIntersect(playerHitbox, this.boss.fistPunch)) {
+          this.playerHit(player);
+        }
+      };
+      
+      checkPunchCollision(this.player1);
+      checkPunchCollision(this.player2);
+    }
+  }
+
+  private getPlayerHitbox(player: Player): { x: number; y: number; width: number; height: number } {
+    if (player.isDucking) {
+      // When ducking, hitbox is half height and positioned at the bottom
+      return {
+        x: player.x,
+        y: player.y + player.height / 2,
+        width: player.width * 1.2, // Slightly wider when ducking
+        height: player.height / 2,
+      };
+    }
+    return {
+      x: player.x,
+      y: player.y,
+      width: player.width,
+      height: player.height,
+    };
   }
 
   private playerHit(player: Player) {
@@ -700,11 +853,98 @@ export class MultiplayerBossRushEngine {
 
     ctx.restore();
 
+    // Render fist punch
+    this.renderFistPunch();
+
     // Boss name
     ctx.fillStyle = 'white';
     ctx.font = 'bold 16px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('GOOPY LE GRANDE', boss.x + boss.width / 2, boss.y - 10);
+  }
+
+  private renderFistPunch() {
+    const ctx = this.ctx;
+    const punch = this.boss.fistPunch;
+    
+    // Draw wind-up warning
+    if (punch.isWindingUp) {
+      ctx.save();
+      ctx.globalAlpha = 0.5 + Math.sin(performance.now() * 0.02) * 0.3;
+      ctx.fillStyle = '#FF4444';
+      
+      const warningX = punch.direction === 'left' 
+        ? this.boss.x - 100 
+        : this.boss.x + this.boss.width;
+      const warningY = this.boss.y + this.boss.height / 2 - 20;
+      
+      // Warning indicator
+      ctx.beginPath();
+      ctx.moveTo(warningX + (punch.direction === 'left' ? 80 : 0), warningY);
+      ctx.lineTo(warningX + (punch.direction === 'left' ? 80 : 0), warningY + 40);
+      ctx.lineTo(warningX + (punch.direction === 'left' ? 0 : 80), warningY + 20);
+      ctx.closePath();
+      ctx.fill();
+      
+      // "!" warning text
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 24px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('!', warningX + 40, warningY + 28);
+      ctx.restore();
+    }
+    
+    // Draw active punch
+    if (punch.active) {
+      ctx.save();
+      ctx.fillStyle = '#4A90D9';
+      ctx.strokeStyle = '#2a5080';
+      ctx.lineWidth = 4;
+      
+      // Draw fist (rounded rectangle)
+      const fistX = punch.x;
+      const fistY = punch.y;
+      const fistW = punch.width;
+      const fistH = punch.height;
+      const radius = 10;
+      
+      ctx.beginPath();
+      ctx.moveTo(fistX + radius, fistY);
+      ctx.lineTo(fistX + fistW - radius, fistY);
+      ctx.quadraticCurveTo(fistX + fistW, fistY, fistX + fistW, fistY + radius);
+      ctx.lineTo(fistX + fistW, fistY + fistH - radius);
+      ctx.quadraticCurveTo(fistX + fistW, fistY + fistH, fistX + fistW - radius, fistY + fistH);
+      ctx.lineTo(fistX + radius, fistY + fistH);
+      ctx.quadraticCurveTo(fistX, fistY + fistH, fistX, fistY + fistH - radius);
+      ctx.lineTo(fistX, fistY + radius);
+      ctx.quadraticCurveTo(fistX, fistY, fistX + radius, fistY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      
+      // Knuckle details
+      ctx.fillStyle = '#3a7ec9';
+      for (let i = 0; i < 3; i++) {
+        const knuckleX = fistX + 15 + i * 20;
+        ctx.beginPath();
+        ctx.arc(knuckleX, fistY + fistH / 2, 8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      
+      // Motion lines
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2;
+      ctx.globalAlpha = 0.6;
+      const lineStartX = punch.direction === 'left' ? fistX + fistW + 10 : fistX - 10;
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        ctx.moveTo(lineStartX, fistY + 10 + i * 10);
+        ctx.lineTo(lineStartX + (punch.direction === 'left' ? 30 : -30), fistY + 10 + i * 10);
+        ctx.stroke();
+      }
+      
+      ctx.restore();
+    }
   }
 
   private renderPlayer(player: Player, accentColor: string) {
@@ -718,20 +958,27 @@ export class MultiplayerBossRushEngine {
     }
 
     const img = this.images[`player${player.id}`];
+    
+    // Ducking squish effect
+    const drawWidth = player.isDucking ? player.width * 1.2 : player.width;
+    const drawHeight = player.isDucking ? player.height * 0.5 : player.height;
+    const drawY = player.isDucking ? player.y + player.height * 0.5 : player.y;
+    const drawX = player.isDucking ? player.x - (drawWidth - player.width) / 2 : player.x;
+    
     if (img) {
       ctx.save();
       if (player.direction === 'left') {
-        ctx.translate(player.x + player.width, 0);
+        ctx.translate(drawX + drawWidth, 0);
         ctx.scale(-1, 1);
-        ctx.drawImage(img, 0, player.y, player.width, player.height);
+        ctx.drawImage(img, 0, drawY, drawWidth, drawHeight);
       } else {
-        ctx.drawImage(img, player.x, player.y, player.width, player.height);
+        ctx.drawImage(img, drawX, drawY, drawWidth, drawHeight);
       }
       ctx.restore();
     } else {
       // Fallback rectangle
       ctx.fillStyle = accentColor;
-      ctx.fillRect(player.x, player.y, player.width, player.height);
+      ctx.fillRect(drawX, drawY, drawWidth, drawHeight);
     }
 
     ctx.globalAlpha = 1;
