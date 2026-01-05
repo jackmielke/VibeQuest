@@ -92,36 +92,37 @@ export const MultiplayerBossRush = ({ player1Character, player2Character, onBack
     }
   }, []);
 
-  // Load all sound effects
+  // Load all sound effects - SEQUENTIAL to avoid rate limits
   const loadSoundEffects = useCallback(async () => {
     if (sfxLoaded) return;
     
-    console.log("Loading sound effects...");
+    console.log("Loading sound effects (sequential to avoid rate limits)...");
     
-    const sfxPrompts = {
-      punchWindup: { prompt: "cartoon fist windup whoosh sound, anticipation buildup, vintage 1930s style", duration: 1 },
-      punchHit: { prompt: "cartoon punch impact hit sound, slapstick comedy, vintage rubber hose animation", duration: 0.5 },
-      squashLand: { prompt: "cartoon blob squash landing thud, jelly bounce splat sound, rubbery impact", duration: 0.8 },
-      playerHit: { prompt: "cartoon character hurt yelp sound, vintage animation pain sound effect", duration: 0.5 },
-    };
+    const sfxPrompts = [
+      { key: 'punchWindup', prompt: "cartoon fist windup whoosh sound, anticipation buildup, vintage 1930s style", duration: 1 },
+      { key: 'punchHit', prompt: "cartoon punch impact hit sound, slapstick comedy, vintage rubber hose animation", duration: 0.5 },
+      { key: 'squashLand', prompt: "cartoon blob squash landing thud, jelly bounce splat sound, rubbery impact", duration: 0.8 },
+      { key: 'playerHit', prompt: "cartoon character hurt yelp sound, vintage animation pain sound effect", duration: 0.5 },
+    ];
 
-    const results = await Promise.all(
-      Object.entries(sfxPrompts).map(async ([key, { prompt, duration }]) => {
+    // Load sequentially to avoid 429 rate limit errors
+    for (const { key, prompt, duration } of sfxPrompts) {
+      try {
         const url = await generateSfx(prompt, duration);
-        return { key, url };
-      })
-    );
-
-    results.forEach(({ key, url }) => {
-      if (url) {
-        const audio = new Audio(url);
-        audio.volume = 0.5;
-        sfxRef.current[key] = audio;
+        if (url) {
+          const audio = new Audio(url);
+          audio.volume = 0.5;
+          sfxRef.current[key] = audio;
+        }
+        // Small delay between requests to be safe
+        await new Promise(resolve => setTimeout(resolve, 200));
+      } catch (error) {
+        console.warn(`Failed to load SFX ${key}, continuing without it`);
       }
-    });
+    }
 
     setSfxLoaded(true);
-    console.log("Sound effects loaded");
+    console.log("Sound effects loaded (or skipped if failed)");
   }, [sfxLoaded, generateSfx]);
 
   // Play a sound effect
