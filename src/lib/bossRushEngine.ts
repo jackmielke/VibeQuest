@@ -738,15 +738,19 @@ export class BossRushEngine {
         break;
 
       case 'tears':
-        // Crying tears falling down
-        for (let i = 0; i < 3; i++) {
+        // Crying tears that arc upward then fall at random positions
+        for (let i = 0; i < 4; i++) {
+          // Random landing position across the arena (not aimed at player)
+          const randomLandingX = 50 + Math.random() * (this.canvas.width - 100);
+          const startX = this.boss.x + 20 + Math.random() * (this.boss.width - 40);
+          
           this.projectiles.push({
-            x: this.boss.x + 20 + Math.random() * (this.boss.width - 40),
+            x: startX,
             y: this.boss.y + 40,
             width: 15,
             height: 20,
-            velocityX: (Math.random() - 0.5) * 100,
-            velocityY: 200 + Math.random() * 150,
+            velocityX: (randomLandingX - startX) * 0.4, // Horizontal movement toward random target
+            velocityY: -350 - Math.random() * 150, // Launch UP first
             isPlayerProjectile: false,
             active: true,
           });
