@@ -1,7 +1,7 @@
 {
-  "name": "Sky Explorer - Platformer Adventure",
-  "short_name": "Sky Explorer",
-  "description": "A whimsical 2D platformer adventure game",
+  "name": "Vibe Quest - Cuphead-Style Boss Rush & Co-op Fighter",
+  "short_name": "Vibe Quest",
+  "description": "Battle epic bosses in this Cuphead-inspired action game! Features co-op boss rush, 2-player fighter mode, and AI-generated music.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0F172A",
