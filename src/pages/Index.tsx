@@ -31,6 +31,7 @@ const Index = () => {
   // Go back one step
   const goBack = useCallback(() => {
     const isCoopMode = selectedMode?.startsWith('multiplayer') || selectedMode === 'cagney-boss-rush';
+    const isLobbyMode = selectedMode === 'lobby';
 
     switch (currentScreen) {
       case 'mode-select':
@@ -51,8 +52,13 @@ const Index = () => {
         if (isCoopMode) {
           setCurrentScreen('multiplayer-character-select');
           setMultiplayerPlayers(null);
-        } else {
+        } else if (isLobbyMode) {
           setCurrentScreen('lobby');
+        } else {
+          // Go back to mode select for regular games (skip lobby)
+          setCurrentScreen('mode-select');
+          setSelectedCharacter(null);
+          setSelectedMode(null);
         }
         break;
       default:
@@ -82,6 +88,12 @@ const Index = () => {
   const handleModeSelect = useCallback((mode: GameMode) => {
     setSelectedMode(mode);
 
+    // Lobby is a special mode - goes directly to lobby screen
+    if (mode === 'lobby') {
+      setCurrentScreen('character-select');
+      return;
+    }
+
     const isCoopMode = mode.startsWith('multiplayer') || mode === 'cagney-boss-rush';
     if (isCoopMode) {
       setCurrentScreen('multiplayer-character-select');
@@ -90,11 +102,16 @@ const Index = () => {
     }
   }, []);
 
-  // Handle character selection (for single player modes) - now goes to lobby
+  // Handle character selection (for single player modes)
   const handleCharacterSelect = useCallback((character: Character) => {
     setSelectedCharacter(character);
-    setCurrentScreen('lobby');
-  }, []);
+    // If lobby mode, go to lobby; otherwise go straight to game
+    if (selectedMode === 'lobby') {
+      setCurrentScreen('lobby');
+    } else {
+      setCurrentScreen('game');
+    }
+  }, [selectedMode]);
 
   // Handle multiplayer character selection
   const handleMultiplayerStart = useCallback((player1: Character, player2: Character) => {
@@ -154,8 +171,8 @@ const Index = () => {
     );
   }
 
-  // LOBBY (after character select, before game)
-  if (currentScreen === 'lobby' && selectedCharacter && selectedMode) {
+  // LOBBY (only when 'lobby' mode is selected - it's now a hangout space)
+  if (currentScreen === 'lobby' && selectedCharacter && selectedMode === 'lobby') {
     return (
       <GameLobby
         selectedCharacter={selectedCharacter}
