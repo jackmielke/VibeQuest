@@ -24,6 +24,7 @@ export const GameModeSelection = ({ onSelectMode, onBack }: GameModeSelectionPro
     { id: 'multiplayer-fighter' as GameMode, emoji: '⚔️', title: '2P Fighter', description: 'Local multiplayer battle!', gradient: 'from-cyan-500 to-orange-500', type: 'multiplayer' },
     { id: 'multiplayer-boss-rush' as GameMode, emoji: '🫧', title: 'Co-op Goopy', description: 'Team up vs Goopy Le Grande!', gradient: 'from-blue-500 to-cyan-400', type: 'multiplayer' },
     { id: 'cagney-boss-rush' as GameMode, emoji: '🌸', title: 'Co-op Cagney', description: 'Team up vs Cagney Carnation!', gradient: 'from-pink-500 to-red-400', type: 'multiplayer' },
+    { id: 'online-fighter' as GameMode, emoji: '🌐', title: 'Online Fighter', description: 'Fight a friend remotely!', gradient: 'from-violet-500 to-cyan-500', type: 'multiplayer' },
   ];
 
   const filteredModes = gameModes.filter(mode => {
