@@ -233,6 +233,35 @@ const Index = () => {
       </>
     );
   }
+  // ONLINE LOBBY
+  if (currentScreen === 'online-lobby') {
+    return (
+      <>
+        <FloatingNav onHome={goHome} showBackButton={true} onBack={goBack} currentScreen="Online Fighter" />
+        <OnlineLobby
+          initialRoomCode={null}
+          onGameStart={handleOnlineGameStart}
+          onBack={goBack}
+        />
+      </>
+    );
+  }
+
+  // ONLINE GAME
+  if (currentScreen === 'online-game' && onlineState) {
+    return (
+      <>
+        <FloatingNav onHome={goHome} currentScreen="Online Fight" />
+        <OnlineFighter
+          roomCode={onlineState.roomCode}
+          localCharacter={onlineState.localChar}
+          remoteCharacter={onlineState.remoteChar}
+          isHost={onlineState.isHost}
+          onBack={() => { setOnlineState(null); setCurrentScreen('online-lobby'); }}
+        />
+      </>
+    );
+  }
 
   // GAME SCREENS
   if (currentScreen === 'game') {
