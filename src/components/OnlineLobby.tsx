@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
-import { useCharacters, Character } from '@/hooks/useCharacters';
+import { useCharacters, type Character } from '@/hooks/useCharacters';
 import landingBackground from '@/assets/landing-background.png';
 
 interface OnlineLobbyProps {
