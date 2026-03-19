@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import landingBackground from '@/assets/landing-background.png';
 
-export type GameMode = 'classic' | 'zombie' | 'candy-run' | 'boss-rush' | 'multiplayer-fighter' | 'multiplayer-boss-rush' | 'cagney-boss-rush' | 'lobby';
+export type GameMode = 'classic' | 'zombie' | 'candy-run' | 'boss-rush' | 'multiplayer-fighter' | 'multiplayer-boss-rush' | 'cagney-boss-rush' | 'lobby' | 'online-fighter';
 
 type FilterType = 'all' | 'single' | 'multiplayer';
 
@@ -11,7 +11,7 @@ interface GameModeSelectionProps {
 }
 
 const SINGLE_PLAYER_MODES: GameMode[] = ['classic', 'zombie', 'candy-run', 'boss-rush'];
-const MULTIPLAYER_MODES: GameMode[] = ['multiplayer-fighter', 'multiplayer-boss-rush', 'cagney-boss-rush'];
+const MULTIPLAYER_MODES: GameMode[] = ['multiplayer-fighter', 'multiplayer-boss-rush', 'cagney-boss-rush', 'online-fighter'];
 
 export const GameModeSelection = ({ onSelectMode, onBack }: GameModeSelectionProps) => {
   const [filter, setFilter] = useState<FilterType>('all');
@@ -24,6 +24,7 @@ export const GameModeSelection = ({ onSelectMode, onBack }: GameModeSelectionPro
     { id: 'multiplayer-fighter' as GameMode, emoji: '⚔️', title: '2P Fighter', description: 'Local multiplayer battle!', gradient: 'from-cyan-500 to-orange-500', type: 'multiplayer' },
     { id: 'multiplayer-boss-rush' as GameMode, emoji: '🫧', title: 'Co-op Goopy', description: 'Team up vs Goopy Le Grande!', gradient: 'from-blue-500 to-cyan-400', type: 'multiplayer' },
     { id: 'cagney-boss-rush' as GameMode, emoji: '🌸', title: 'Co-op Cagney', description: 'Team up vs Cagney Carnation!', gradient: 'from-pink-500 to-red-400', type: 'multiplayer' },
+    { id: 'online-fighter' as GameMode, emoji: '🌐', title: 'Online Fighter', description: 'Fight a friend remotely!', gradient: 'from-violet-500 to-cyan-500', type: 'multiplayer' },
   ];
 
   const filteredModes = gameModes.filter(mode => {

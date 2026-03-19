@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { HomeScreen } from '@/components/HomeScreen';
 import { CharacterSelection } from '@/components/CharacterSelection';
 import { GameModeSelection, GameMode } from '@/components/GameModeSelection';
@@ -9,16 +9,37 @@ import { MultiplayerFighter } from '@/components/MultiplayerFighter';
 import { MultiplayerBossRush } from '@/components/MultiplayerBossRush';
 import { CagneyBossRush } from '@/components/CagneyBossRush';
 import { GameLobby } from '@/components/GameLobby';
+import { OnlineLobby } from '@/components/OnlineLobby';
+import { OnlineFighter } from '@/components/OnlineFighter';
 import { FloatingNav } from '@/components/FloatingNav';
 import { Character } from '@/hooks/useCharacters';
 
-type Screen = 'home' | 'mode-select' | 'character-select' | 'multiplayer-character-select' | 'lobby' | 'game';
+type Screen = 'home' | 'mode-select' | 'character-select' | 'multiplayer-character-select' | 'lobby' | 'game' | 'online-lobby' | 'online-game';
 
 const Index = () => {
   const [currentScreen, setCurrentScreen] = useState<Screen>('home');
   const [selectedCharacter, setSelectedCharacter] = useState<Character | null>(null);
   const [selectedMode, setSelectedMode] = useState<GameMode | null>(null);
   const [multiplayerPlayers, setMultiplayerPlayers] = useState<{ player1: Character; player2: Character } | null>(null);
+  const [onlineState, setOnlineState] = useState<{
+    roomCode: string;
+    localChar: Character;
+    remoteChar: Character;
+    isHost: boolean;
+  } | null>(null);
+  const [initialRoomCode, setInitialRoomCode] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('room');
+  });
+
+  // Check for ?room= param on load
+  useEffect(() => {
+    if (initialRoomCode) {
+      setSelectedMode('online-fighter');
+      setCurrentScreen('online-lobby');
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, []);
 
   // Reset everything and go home
   const goHome = useCallback(() => {
@@ -26,6 +47,7 @@ const Index = () => {
     setSelectedCharacter(null);
     setSelectedMode(null);
     setMultiplayerPlayers(null);
+    setOnlineState(null);
   }, []);
 
   // Go back one step
@@ -88,6 +110,11 @@ const Index = () => {
   const handleModeSelect = useCallback((mode: GameMode) => {
     setSelectedMode(mode);
 
+    if (mode === 'online-fighter') {
+      setCurrentScreen('online-lobby');
+      return;
+    }
+
     // Lobby is a special mode - goes directly to lobby screen
     if (mode === 'lobby') {
       setCurrentScreen('character-select');
@@ -100,6 +127,12 @@ const Index = () => {
     } else {
       setCurrentScreen('character-select');
     }
+  }, []);
+
+  // Handle online game start
+  const handleOnlineGameStart = useCallback((roomCode: string, localChar: Character, remoteChar: Character, isHost: boolean) => {
+    setOnlineState({ roomCode, localChar, remoteChar, isHost });
+    setCurrentScreen('online-game');
   }, []);
 
   // Handle character selection (for single player modes)
@@ -197,6 +230,35 @@ const Index = () => {
         <MultiplayerCharacterSelect
           onStartGame={handleMultiplayerStart}
           onBack={goBack}
+        />
+      </>
+    );
+  }
+  // ONLINE LOBBY
+  if (currentScreen === 'online-lobby') {
+    return (
+      <>
+        <FloatingNav onHome={goHome} showBackButton={true} onBack={goBack} currentScreen="Online Fighter" />
+        <OnlineLobby
+          initialRoomCode={initialRoomCode}
+          onGameStart={handleOnlineGameStart}
+          onBack={goBack}
+        />
+      </>
+    );
+  }
+
+  // ONLINE GAME
+  if (currentScreen === 'online-game' && onlineState) {
+    return (
+      <>
+        <FloatingNav onHome={goHome} currentScreen="Online Fight" />
+        <OnlineFighter
+          roomCode={onlineState.roomCode}
+          localCharacter={onlineState.localChar}
+          remoteCharacter={onlineState.remoteChar}
+          isHost={onlineState.isHost}
+          onBack={() => { setOnlineState(null); setCurrentScreen('online-lobby'); }}
         />
       </>
     );
