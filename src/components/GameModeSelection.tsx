@@ -11,7 +11,7 @@ interface GameModeSelectionProps {
 }
 
 const SINGLE_PLAYER_MODES: GameMode[] = ['classic', 'zombie', 'candy-run', 'boss-rush'];
-const MULTIPLAYER_MODES: GameMode[] = ['multiplayer-fighter', 'multiplayer-boss-rush', 'cagney-boss-rush'];
+const MULTIPLAYER_MODES: GameMode[] = ['multiplayer-fighter', 'multiplayer-boss-rush', 'cagney-boss-rush', 'online-fighter'];
 
 export const GameModeSelection = ({ onSelectMode, onBack }: GameModeSelectionProps) => {
   const [filter, setFilter] = useState<FilterType>('all');
