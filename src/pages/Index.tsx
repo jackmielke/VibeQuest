@@ -240,7 +240,7 @@ const Index = () => {
       <>
         <FloatingNav onHome={goHome} showBackButton={true} onBack={goBack} currentScreen="Online Fighter" />
         <OnlineLobby
-          initialRoomCode={null}
+          initialRoomCode={initialRoomCode}
           onGameStart={handleOnlineGameStart}
           onBack={goBack}
         />
