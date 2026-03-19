@@ -27,15 +27,16 @@ const Index = () => {
     remoteChar: Character;
     isHost: boolean;
   } | null>(null);
+  const [initialRoomCode, setInitialRoomCode] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('room');
+  });
 
   // Check for ?room= param on load
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const room = params.get('room');
-    if (room) {
+    if (initialRoomCode) {
       setSelectedMode('online-fighter');
       setCurrentScreen('online-lobby');
-      // Clean URL
       window.history.replaceState({}, '', window.location.pathname);
     }
   }, []);
