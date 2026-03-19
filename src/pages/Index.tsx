@@ -21,6 +21,24 @@ const Index = () => {
   const [selectedCharacter, setSelectedCharacter] = useState<Character | null>(null);
   const [selectedMode, setSelectedMode] = useState<GameMode | null>(null);
   const [multiplayerPlayers, setMultiplayerPlayers] = useState<{ player1: Character; player2: Character } | null>(null);
+  const [onlineState, setOnlineState] = useState<{
+    roomCode: string;
+    localChar: Character;
+    remoteChar: Character;
+    isHost: boolean;
+  } | null>(null);
+
+  // Check for ?room= param on load
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const room = params.get('room');
+    if (room) {
+      setSelectedMode('online-fighter');
+      setCurrentScreen('online-lobby');
+      // Clean URL
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, []);
 
   // Reset everything and go home
   const goHome = useCallback(() => {
