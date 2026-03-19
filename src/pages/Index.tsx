@@ -109,6 +109,11 @@ const Index = () => {
   const handleModeSelect = useCallback((mode: GameMode) => {
     setSelectedMode(mode);
 
+    if (mode === 'online-fighter') {
+      setCurrentScreen('online-lobby');
+      return;
+    }
+
     // Lobby is a special mode - goes directly to lobby screen
     if (mode === 'lobby') {
       setCurrentScreen('character-select');
@@ -121,6 +126,12 @@ const Index = () => {
     } else {
       setCurrentScreen('character-select');
     }
+  }, []);
+
+  // Handle online game start
+  const handleOnlineGameStart = useCallback((roomCode: string, localChar: Character, remoteChar: Character, isHost: boolean) => {
+    setOnlineState({ roomCode, localChar, remoteChar, isHost });
+    setCurrentScreen('online-game');
   }, []);
 
   // Handle character selection (for single player modes)
