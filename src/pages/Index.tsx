@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { HomeScreen } from '@/components/HomeScreen';
 import { CharacterSelection } from '@/components/CharacterSelection';
 import { GameModeSelection, GameMode } from '@/components/GameModeSelection';
@@ -9,10 +9,12 @@ import { MultiplayerFighter } from '@/components/MultiplayerFighter';
 import { MultiplayerBossRush } from '@/components/MultiplayerBossRush';
 import { CagneyBossRush } from '@/components/CagneyBossRush';
 import { GameLobby } from '@/components/GameLobby';
+import { OnlineLobby } from '@/components/OnlineLobby';
+import { OnlineFighter } from '@/components/OnlineFighter';
 import { FloatingNav } from '@/components/FloatingNav';
 import { Character } from '@/hooks/useCharacters';
 
-type Screen = 'home' | 'mode-select' | 'character-select' | 'multiplayer-character-select' | 'lobby' | 'game';
+type Screen = 'home' | 'mode-select' | 'character-select' | 'multiplayer-character-select' | 'lobby' | 'game' | 'online-lobby' | 'online-game';
 
 const Index = () => {
   const [currentScreen, setCurrentScreen] = useState<Screen>('home');
