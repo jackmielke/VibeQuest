@@ -21,7 +21,7 @@ function generateRoomCode(): string {
 }
 
 export const OnlineLobby = ({ initialRoomCode, onGameStart, onBack }: OnlineLobbyProps) => {
-  const { characters } = useCharacters();
+  const { data: characters = [] } = useCharacters();
   const [screen, setScreen] = useState<LobbyScreen>(initialRoomCode ? 'join' : 'choose');
   const [roomCode, setRoomCode] = useState(initialRoomCode || '');
   const [joinCode, setJoinCode] = useState(initialRoomCode || '');
