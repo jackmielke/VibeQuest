@@ -46,6 +46,7 @@ const Index = () => {
     setSelectedCharacter(null);
     setSelectedMode(null);
     setMultiplayerPlayers(null);
+    setOnlineState(null);
   }, []);
 
   // Go back one step
