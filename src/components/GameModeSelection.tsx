@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import landingBackground from '@/assets/landing-background.png';
 
-export type GameMode = 'classic' | 'zombie' | 'candy-run' | 'boss-rush' | 'multiplayer-fighter' | 'multiplayer-boss-rush' | 'cagney-boss-rush' | 'lobby';
+export type GameMode = 'classic' | 'zombie' | 'candy-run' | 'boss-rush' | 'multiplayer-fighter' | 'multiplayer-boss-rush' | 'cagney-boss-rush' | 'lobby' | 'online-fighter';
 
 type FilterType = 'all' | 'single' | 'multiplayer';
 
