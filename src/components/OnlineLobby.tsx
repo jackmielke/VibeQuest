@@ -123,7 +123,6 @@ export const OnlineLobby = ({ initialRoomCode, onGameStart, onBack }: OnlineLobb
       name: remotePlayer.name,
       image_url: remotePlayer.image_url,
       is_default: false,
-      created_at: '',
     };
     onGameStart(roomCode, selectedCharacter, remoteChar, isHost);
   }, [remotePlayer, selectedCharacter, roomCode, isHost, onGameStart]);
