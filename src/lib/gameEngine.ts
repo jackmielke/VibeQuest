@@ -94,6 +94,11 @@ export class GameEngine {
   } | null = null;
   // Shockwaves live in screen-space; x is a screen x-coordinate moving leftward.
   private shockwaves: Array<{ x: number; y: number; width: number; height: number; hitCooldown: number }> = [];
+  // Vader arena lock state
+  private vaderArenaActive = false;
+  private vaderArenaCleared = false;
+  private vaderArenaConfig: { triggerX: number; doorX: number; doorTop: number; doorHeight: number; cameraLockX: number } | null = null;
+  private vaderDoorAnim = 0; // 0..1 slam animation
   private goal: (GameObject & { visible: boolean }) | null = null;
   private score = 0;
   private cameraX = 0;
@@ -768,6 +773,10 @@ export class GameEngine {
 
     // Load Vader boss if present
     this.shockwaves = [];
+    this.vaderArenaActive = false;
+    this.vaderArenaCleared = false;
+    this.vaderArenaConfig = world.vaderArena ?? null;
+    this.vaderDoorAnim = 0;
     if (world.vaderBoss) {
       const v = world.vaderBoss;
       this.vaderBoss = {
@@ -789,7 +798,7 @@ export class GameEngine {
     }
 
     // Load goal - hide it if there's a boss
-    this.goal = { ...world.goal, type: 'goal', visible: !world.boss };
+    this.goal = { ...world.goal, type: 'goal', visible: !world.boss && !world.vaderBoss };
   }
 
   private nextWorld() {
