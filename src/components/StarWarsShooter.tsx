@@ -1,0 +1,553 @@
+import { useEffect, useRef, useState, useCallback } from 'react';
+import { Character } from '@/hooks/useCharacters';
+import { TouchGamepad, TouchState } from '@/components/TouchGamepad';
+import vaderSprite from '@/assets/boss-vader.png';
+
+interface StarWarsShooterProps {
+  selectedCharacter: Character;
+  onBack: () => void;
+  onChangeCharacter?: () => void;
+  onChangeMode?: () => void;
+}
+
+// ---- Constants ----
+const CANVAS_W = 900;
+const CANVAS_H = 550;
+const GROUND_Y = 450;
+const GRAVITY = 1800;
+const JUMP_V = -720;
+const MOVE_SPEED = 340;
+const PLAYER_W = 54;
+const PLAYER_H = 72;
+const BOLT_SPEED = 780;
+const BOLT_COOLDOWN = 0.22;
+const VADER_W = 340;
+const VADER_H = 460;
+const VADER_MAX_HP = 20;
+const SHOCKWAVE_H = 34;
+const SHOCKWAVE_SPEED = 300;
+const ATTACK_INTERVAL = 2.4;
+const WINDUP_TIME = 0.85;
+
+interface Bolt { x: number; y: number; vx: number; alive: boolean }
+interface Shockwave { x: number; y: number; w: number; h: number; hitCooldown: number }
+
+export const StarWarsShooter = ({
+  selectedCharacter,
+  onBack,
+  onChangeCharacter,
+  onChangeMode,
+}: StarWarsShooterProps) => {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [isReady, setIsReady] = useState(false);
+  const [isStarted, setIsStarted] = useState(false);
+  const [isGameOver, setIsGameOver] = useState(false);
+  const [isVictory, setIsVictory] = useState(false);
+  const [score, setScore] = useState(0);
+  const [lives, setLives] = useState(3);
+  const [vaderHp, setVaderHp] = useState(VADER_MAX_HP);
+  const [isTouch, setIsTouch] = useState(false);
+
+  // Mutable game state in a ref so the loop can mutate without React re-renders.
+  const stateRef = useRef({
+    player: { x: 120, y: GROUND_Y - PLAYER_H, vx: 0, vy: 0, onGround: true, dir: 1, invuln: 0, boltCooldown: 0 },
+    bolts: [] as Bolt[],
+    shockwaves: [] as Shockwave[],
+    vader: { hp: VADER_MAX_HP, attackTimer: 1.5, windup: 0, handRaise: 0, hitFlash: 0 },
+    score: 0,
+    lives: 3,
+    gameOver: false,
+    victory: false,
+    starField: Array.from({ length: 90 }, () => ({
+      x: Math.random() * CANVAS_W,
+      y: Math.random() * (GROUND_Y - 20),
+      r: Math.random() * 1.6 + 0.4,
+      tw: Math.random() * Math.PI * 2,
+    })),
+    keys: {} as Record<string, boolean>,
+    touch: { left: false, right: false, jump: false, shoot: false } as TouchState,
+    playerImg: null as HTMLImageElement | null,
+    vaderImg: null as HTMLImageElement | null,
+    running: false,
+    rafId: 0 as number,
+    lastT: 0,
+  });
+
+  // Detect touch
+  useEffect(() => {
+    const check = () =>
+      setIsTouch(
+        typeof window !== 'undefined' &&
+          ('ontouchstart' in window || window.matchMedia('(pointer: coarse)').matches),
+      );
+    check();
+    window.addEventListener('resize', check);
+    return () => window.removeEventListener('resize', check);
+  }, []);
+
+  const handleTouch = useCallback((s: TouchState) => {
+    stateRef.current.touch = s;
+  }, []);
+
+  // Load sprites
+  useEffect(() => {
+    let cancelled = false;
+    const load = (src: string) =>
+      new Promise<HTMLImageElement>((res, rej) => {
+        const img = new Image();
+        img.onload = () => res(img);
+        img.onerror = rej;
+        img.src = src;
+      });
+    Promise.all([load(selectedCharacter.image_url), load(vaderSprite)])
+      .then(([p, v]) => {
+        if (cancelled) return;
+        stateRef.current.playerImg = p;
+        stateRef.current.vaderImg = v;
+        setIsReady(true);
+      })
+      .catch(() => setIsReady(true));
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedCharacter]);
+
+  // Keyboard
+  useEffect(() => {
+    const kd = (e: KeyboardEvent) => {
+      stateRef.current.keys[e.code] = true;
+      if (['Space', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'ArrowDown'].includes(e.code)) e.preventDefault();
+    };
+    const ku = (e: KeyboardEvent) => {
+      stateRef.current.keys[e.code] = false;
+    };
+    window.addEventListener('keydown', kd);
+    window.addEventListener('keyup', ku);
+    return () => {
+      window.removeEventListener('keydown', kd);
+      window.removeEventListener('keyup', ku);
+    };
+  }, []);
+
+  const resetGame = useCallback(() => {
+    const s = stateRef.current;
+    s.player = { x: 120, y: GROUND_Y - PLAYER_H, vx: 0, vy: 0, onGround: true, dir: 1, invuln: 0, boltCooldown: 0 };
+    s.bolts = [];
+    s.shockwaves = [];
+    s.vader = { hp: VADER_MAX_HP, attackTimer: 1.5, windup: 0, handRaise: 0, hitFlash: 0 };
+    s.score = 0;
+    s.lives = 3;
+    s.gameOver = false;
+    s.victory = false;
+    setScore(0);
+    setLives(3);
+    setVaderHp(VADER_MAX_HP);
+    setIsGameOver(false);
+    setIsVictory(false);
+  }, []);
+
+  // Main loop
+  useEffect(() => {
+    if (!isStarted) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const s = stateRef.current;
+    s.running = true;
+    s.lastT = performance.now();
+
+    const vaderScreenX = CANVAS_W - VADER_W * 0.5; // half sticks out
+    const vaderScreenY = GROUND_Y - VADER_H + 40; // small ground overlap
+    const vaderHitLeft = vaderScreenX + 30;
+    const vaderHitRight = CANVAS_W; // damage on left visible half
+
+    const step = (now: number) => {
+      if (!s.running) return;
+      const dt = Math.min((now - s.lastT) / 1000, 0.05);
+      s.lastT = now;
+
+      // ---- Input ----
+      const K = s.keys;
+      const T = s.touch;
+      const left = K['ArrowLeft'] || K['KeyA'] || T.left;
+      const right = K['ArrowRight'] || K['KeyD'] || T.right;
+      const jump = K['ArrowUp'] || K['KeyW'] || K['Space'] || T.jump;
+      const shoot = K['KeyX'] || K['KeyZ'] || K['ControlLeft'] || K['ControlRight'] || T.shoot;
+
+      const p = s.player;
+      if (left) { p.vx = -MOVE_SPEED; p.dir = -1; }
+      else if (right) { p.vx = MOVE_SPEED; p.dir = 1; }
+      else p.vx *= 0.75;
+
+      if (jump && p.onGround) { p.vy = JUMP_V; p.onGround = false; }
+
+      // Shooting
+      p.boltCooldown -= dt;
+      if (shoot && p.boltCooldown <= 0) {
+        p.boltCooldown = BOLT_COOLDOWN;
+        s.bolts.push({
+          x: p.dir > 0 ? p.x + PLAYER_W : p.x - 12,
+          y: p.y + PLAYER_H * 0.4,
+          vx: BOLT_SPEED * p.dir,
+          alive: true,
+        });
+      }
+
+      // ---- Physics ----
+      p.vy += GRAVITY * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      if (p.x < 20) p.x = 20;
+      if (p.x + PLAYER_W > CANVAS_W - VADER_W * 0.35) p.x = CANVAS_W - VADER_W * 0.35 - PLAYER_W;
+      if (p.y + PLAYER_H >= GROUND_Y) {
+        p.y = GROUND_Y - PLAYER_H;
+        p.vy = 0;
+        p.onGround = true;
+      }
+      if (p.invuln > 0) p.invuln -= dt;
+
+      // ---- Bolts ----
+      for (const b of s.bolts) {
+        b.x += b.vx * dt;
+        if (b.x > CANVAS_W + 40 || b.x < -40) b.alive = false;
+        // Hit Vader
+        if (b.alive && b.x > vaderHitLeft && b.x < vaderHitRight && b.y > vaderScreenY + 60 && b.y < vaderScreenY + VADER_H - 80) {
+          b.alive = false;
+          s.vader.hp -= 1;
+          s.vader.hitFlash = 0.3;
+          s.score += 10;
+          setVaderHp(s.vader.hp);
+          setScore(s.score);
+          if (s.vader.hp <= 0 && !s.victory) {
+            s.victory = true;
+            s.running = false;
+            setIsVictory(true);
+          }
+        }
+      }
+      s.bolts = s.bolts.filter(b => b.alive);
+
+      // ---- Vader logic ----
+      const v = s.vader;
+      if (v.hitFlash > 0) v.hitFlash -= dt;
+      if (v.windup > 0) {
+        v.windup -= dt;
+        v.handRaise = Math.min(1, v.handRaise + dt * 4);
+        if (v.windup <= 0) {
+          // spawn shockwave
+          s.shockwaves.push({
+            x: vaderScreenX,
+            y: GROUND_Y - SHOCKWAVE_H,
+            w: 64,
+            h: SHOCKWAVE_H,
+            hitCooldown: 0,
+          });
+          v.attackTimer = ATTACK_INTERVAL;
+        }
+      } else {
+        v.handRaise = Math.max(0, v.handRaise - dt * 3);
+        v.attackTimer -= dt;
+        if (v.attackTimer <= 0) v.windup = WINDUP_TIME;
+      }
+
+      // ---- Shockwaves ----
+      for (const sw of s.shockwaves) {
+        sw.x -= SHOCKWAVE_SPEED * dt;
+        if (sw.hitCooldown > 0) sw.hitCooldown -= dt;
+        // Collide with player
+        if (
+          sw.hitCooldown <= 0 &&
+          p.invuln <= 0 &&
+          p.x < sw.x + sw.w &&
+          p.x + PLAYER_W > sw.x &&
+          p.y < sw.y + sw.h &&
+          p.y + PLAYER_H > sw.y
+        ) {
+          sw.hitCooldown = 0.5;
+          s.lives -= 1;
+          p.invuln = 1.5;
+          setLives(s.lives);
+          if (s.lives <= 0 && !s.gameOver) {
+            s.gameOver = true;
+            s.running = false;
+            setIsGameOver(true);
+          }
+        }
+      }
+      s.shockwaves = s.shockwaves.filter(sw => sw.x + sw.w > -40);
+
+      // ---- Render ----
+      // Sky/space background
+      const bg = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
+      bg.addColorStop(0, '#02020a');
+      bg.addColorStop(0.7, '#0a0518');
+      bg.addColorStop(1, '#1a0410');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+      // Stars
+      const t = now / 1000;
+      ctx.fillStyle = '#fff';
+      for (const st of s.starField) {
+        const a = 0.4 + Math.sin(t * 3 + st.tw) * 0.3;
+        ctx.globalAlpha = a;
+        ctx.beginPath();
+        ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      // Distant planet
+      ctx.save();
+      const pg = ctx.createRadialGradient(140, 100, 5, 140, 100, 55);
+      pg.addColorStop(0, '#ff9d5c');
+      pg.addColorStop(0.6, '#a83f1f');
+      pg.addColorStop(1, 'rgba(80,20,10,0)');
+      ctx.fillStyle = pg;
+      ctx.beginPath();
+      ctx.arc(140, 100, 55, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Ground
+      const gg = ctx.createLinearGradient(0, GROUND_Y, 0, CANVAS_H);
+      gg.addColorStop(0, '#2a1f24');
+      gg.addColorStop(1, '#0a0405');
+      ctx.fillStyle = gg;
+      ctx.fillRect(0, GROUND_Y, CANVAS_W, CANVAS_H - GROUND_Y);
+      // Ground line highlight
+      ctx.fillStyle = 'rgba(255, 60, 60, 0.35)';
+      ctx.fillRect(0, GROUND_Y - 1, CANVAS_W, 2);
+
+      // Red ground glow under Vader
+      const glowPulse = 1 + Math.sin(t * 3) * 0.15;
+      const rg = ctx.createRadialGradient(
+        vaderScreenX + VADER_W * 0.3, GROUND_Y, 0,
+        vaderScreenX + VADER_W * 0.3, GROUND_Y, VADER_W * 0.7 * glowPulse,
+      );
+      rg.addColorStop(0, 'rgba(255,40,40,0.5)');
+      rg.addColorStop(1, 'rgba(255,40,40,0)');
+      ctx.fillStyle = rg;
+      ctx.fillRect(vaderScreenX - 120, GROUND_Y - 120, VADER_W + 150, 220);
+
+      // Vader
+      if (s.vaderImg) {
+        ctx.save();
+        if (v.hitFlash > 0) ctx.globalAlpha = 0.5 + Math.sin(t * 30) * 0.5;
+        ctx.shadowColor = 'rgba(255,30,30,0.9)';
+        ctx.shadowBlur = 28;
+        ctx.drawImage(s.vaderImg, vaderScreenX, vaderScreenY, VADER_W, VADER_H);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = '#111';
+        ctx.fillRect(vaderScreenX, vaderScreenY, VADER_W, VADER_H);
+      }
+
+      // Hand raise orb + telegraph line
+      if (v.handRaise > 0.02) {
+        const orbX = vaderScreenX + VADER_W * 0.08;
+        const orbY = vaderScreenY + VADER_H * 0.28 - v.handRaise * 40;
+        const orbR = 10 + v.handRaise * 28 + Math.sin(t * 20) * 3;
+        const og = ctx.createRadialGradient(orbX, orbY, 0, orbX, orbY, orbR);
+        og.addColorStop(0, 'rgba(255,220,220,1)');
+        og.addColorStop(0.4, 'rgba(255,40,40,0.9)');
+        og.addColorStop(1, 'rgba(255,40,40,0)');
+        ctx.fillStyle = og;
+        ctx.beginPath();
+        ctx.arc(orbX, orbY, orbR, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.save();
+        ctx.globalAlpha = 0.3 + Math.sin(t * 18) * 0.2;
+        ctx.fillStyle = '#ff2222';
+        ctx.fillRect(0, GROUND_Y - 4, CANVAS_W, 4);
+        ctx.restore();
+      }
+
+      // Shockwaves
+      for (const sw of s.shockwaves) {
+        ctx.save();
+        const pulse = 0.7 + Math.sin(t * 15 + sw.x * 0.05) * 0.3;
+        ctx.shadowColor = 'rgba(255,50,50,1)';
+        ctx.shadowBlur = 18;
+        const sg = ctx.createLinearGradient(sw.x, sw.y, sw.x, sw.y + sw.h);
+        sg.addColorStop(0, `rgba(255,220,220,${pulse})`);
+        sg.addColorStop(0.4, `rgba(255,60,60,${pulse})`);
+        sg.addColorStop(1, `rgba(140,0,0,${pulse * 0.7})`);
+        ctx.fillStyle = sg;
+        ctx.fillRect(sw.x, sw.y, sw.w, sw.h);
+        ctx.fillStyle = 'rgba(255,255,255,0.9)';
+        for (let i = 0; i < 4; i++) {
+          ctx.beginPath();
+          ctx.arc(sw.x + Math.random() * sw.w, sw.y + Math.random() * sw.h, 1.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // Player
+      if (s.playerImg) {
+        ctx.save();
+        if (p.invuln > 0 && Math.floor(p.invuln * 20) % 2 === 0) ctx.globalAlpha = 0.4;
+        if (p.dir < 0) {
+          ctx.scale(-1, 1);
+          ctx.drawImage(s.playerImg, -p.x - PLAYER_W, p.y, PLAYER_W, PLAYER_H);
+        } else {
+          ctx.drawImage(s.playerImg, p.x, p.y, PLAYER_W, PLAYER_H);
+        }
+        ctx.restore();
+      }
+
+      // Bolts (green blaster)
+      for (const b of s.bolts) {
+        ctx.save();
+        ctx.shadowColor = '#a3ff5c';
+        ctx.shadowBlur = 12;
+        ctx.fillStyle = '#d4ff7a';
+        ctx.fillRect(b.x - 10, b.y - 2, 20, 4);
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(b.x - 4, b.y - 1, 8, 2);
+        ctx.restore();
+      }
+
+      // HUD: lives + score
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 16px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(`❤ ${s.lives}`, 16, 26);
+      ctx.fillText(`SCORE ${s.score}`, 16, 48);
+
+      // Vader HP bar top-right
+      const hbW = 260, hbH = 12, hbX = CANVAS_W - hbW - 20, hbY = 20;
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.fillRect(hbX - 4, hbY - 4, hbW + 8, hbH + 8);
+      ctx.fillStyle = '#330000';
+      ctx.fillRect(hbX, hbY, hbW, hbH);
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(hbX, hbY, hbW * Math.max(0, s.vader.hp) / VADER_MAX_HP, hbH);
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(hbX, hbY, hbW, hbH);
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText('DARTH VADER', hbX + hbW, hbY - 6);
+      ctx.textAlign = 'left';
+
+      s.rafId = requestAnimationFrame(step);
+    };
+
+    s.rafId = requestAnimationFrame(step);
+    return () => {
+      s.running = false;
+      cancelAnimationFrame(s.rafId);
+    };
+  }, [isStarted]);
+
+  const handleStart = () => {
+    resetGame();
+    setIsStarted(true);
+  };
+  const handleRestart = () => {
+    resetGame();
+    setIsStarted(false);
+    setTimeout(() => setIsStarted(true), 30);
+  };
+  const handleBack = () => {
+    stateRef.current.running = false;
+    onBack();
+  };
+
+  const showMenu = !isStarted || isGameOver || isVictory;
+
+  return (
+    <div className="fixed inset-0 bg-black flex items-center justify-center overflow-hidden">
+      <canvas
+        ref={canvasRef}
+        width={CANVAS_W}
+        height={CANVAS_H}
+        className="border-2 sm:border-4 border-red-700 rounded-lg touch-none"
+        style={{
+          width: '100%',
+          height: 'auto',
+          maxWidth: `min(100vw, calc((100vh - 180px) * ${CANVAS_W} / ${CANVAS_H}))`,
+          maxHeight: 'calc(100vh - 180px)',
+        }}
+      />
+
+      {isTouch && !showMenu && <TouchGamepad onChange={handleTouch} />}
+
+      {showMenu && (
+        <div className="absolute inset-0 flex items-center justify-center overflow-y-auto p-4 bg-gradient-to-br from-slate-950 via-black to-red-950/60">
+          <div className="bg-black/80 backdrop-blur-xl rounded-3xl p-5 sm:p-8 text-center space-y-4 sm:space-y-6 max-w-lg w-full my-auto border border-red-900/60">
+            {isVictory && (
+              <>
+                <h1 className="text-4xl sm:text-5xl font-bold text-yellow-300">⚔️ VICTORY ⚔️</h1>
+                <p className="text-xl sm:text-2xl text-white">Vader is defeated!</p>
+                <p className="text-lg text-white/80">Score: {score}</p>
+              </>
+            )}
+            {isGameOver && !isVictory && (
+              <>
+                <h1 className="text-4xl sm:text-5xl font-bold text-red-500">GAME OVER</h1>
+                <p className="text-xl sm:text-2xl text-white">The Sith prevails…</p>
+                <p className="text-lg text-white/80">Score: {score}</p>
+              </>
+            )}
+            {!isGameOver && !isVictory && (
+              <>
+                <h1 className="text-4xl sm:text-5xl font-bold text-white tracking-wide">VADER DUEL</h1>
+                <p className="text-base sm:text-lg text-white/80">Blast him. Jump the shockwave.</p>
+                {isTouch ? (
+                  <div className="text-left text-white/70 text-sm space-y-1">
+                    <p>◀ ▶ D-pad to move</p>
+                    <p>🟢 JUMP to leap over shockwaves</p>
+                    <p>💥 Red button to fire blaster</p>
+                  </div>
+                ) : (
+                  <div className="text-left text-white/70 text-sm space-y-1">
+                    <p>🎮 Arrow keys / A D to move</p>
+                    <p>⬆️ Space / W / Up to jump</p>
+                    <p>💥 X / Z / Ctrl to fire blaster</p>
+                  </div>
+                )}
+              </>
+            )}
+            <div className="flex gap-4 justify-center flex-wrap">
+              <button
+                onClick={isGameOver || isVictory ? handleRestart : handleStart}
+                disabled={!isReady}
+                className="px-6 sm:px-8 py-3 sm:py-4 bg-red-700 hover:bg-red-600 disabled:bg-gray-600 text-white font-bold rounded-xl text-lg sm:text-xl transition-colors"
+              >
+                {!isReady ? 'Loading…' : isGameOver || isVictory ? 'Try Again' : 'START DUEL'}
+              </button>
+              <button
+                onClick={handleBack}
+                className="px-6 sm:px-8 py-3 sm:py-4 bg-gray-700 hover:bg-gray-600 text-white font-bold rounded-xl text-lg sm:text-xl transition-colors"
+              >
+                Back
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {!showMenu && (
+        <div className="absolute top-2 right-2 sm:top-4 sm:right-4 flex gap-1.5 sm:gap-2 z-40">
+          {onChangeCharacter && (
+            <button onClick={() => { stateRef.current.running = false; onChangeCharacter(); }}
+              className="bg-card/80 backdrop-blur-sm rounded-xl px-3 sm:px-4 py-2 hover:bg-card transition-colors text-lg" title="Change Character">🎮</button>
+          )}
+          {onChangeMode && (
+            <button onClick={() => { stateRef.current.running = false; onChangeMode(); }}
+              className="bg-card/80 backdrop-blur-sm rounded-xl px-3 sm:px-4 py-2 hover:bg-card transition-colors text-lg" title="Change Mode">🎯</button>
+          )}
+          <button onClick={handleRestart} className="bg-card/80 backdrop-blur-sm rounded-xl px-3 sm:px-4 py-2 hover:bg-card transition-colors text-lg" title="Restart">🔄</button>
+          <button onClick={handleBack} className="bg-card/80 backdrop-blur-sm rounded-xl px-3 sm:px-4 py-2 hover:bg-card transition-colors text-lg" title="Back">🏠</button>
+        </div>
+      )}
+    </div>
+  );
+};
