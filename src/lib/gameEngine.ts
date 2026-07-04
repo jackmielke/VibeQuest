@@ -882,6 +882,29 @@ export class GameEngine {
     this.cameraX = this.player.x - this.canvas.width / 3;
     if (this.cameraX < 0) this.cameraX = 0;
 
+    // Vader arena trigger + camera lock
+    if (this.vaderArenaConfig && this.vaderBoss) {
+      const arena = this.vaderArenaConfig;
+      if (!this.vaderArenaActive && !this.vaderArenaCleared && this.player.x > arena.triggerX) {
+        this.vaderArenaActive = true;
+        this.vaderDoorAnim = 0;
+        // Kick off Vader's first attack shortly after entering
+        this.vaderBoss.attackTimer = 1.2;
+      }
+      if (this.vaderArenaActive && !this.vaderArenaCleared) {
+        // Lock camera so Vader stays half-off the right edge
+        this.cameraX = arena.cameraLockX;
+        // Slam door animation
+        this.vaderDoorAnim = Math.min(1, this.vaderDoorAnim + deltaTime * 3);
+        // Block player from backtracking through the door
+        const doorRight = arena.doorX + 24;
+        if (this.player.x < doorRight) {
+          this.player.x = doorRight;
+          if (this.player.velocityX < 0) this.player.velocityX = 0;
+        }
+      }
+    }
+
     // Platform collision
     this.player.isJumping = true;
     for (const platform of this.platforms) {
