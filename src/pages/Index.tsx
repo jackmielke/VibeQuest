@@ -4,6 +4,7 @@ import { CharacterSelection } from '@/components/CharacterSelection';
 import { GameModeSelection, GameMode } from '@/components/GameModeSelection';
 import { Game } from '@/components/Game';
 import { BossRushGame } from '@/components/BossRushGame';
+import { StarWarsShooter } from '@/components/StarWarsShooter';
 import { MultiplayerCharacterSelect } from '@/components/MultiplayerCharacterSelect';
 import { MultiplayerFighter } from '@/components/MultiplayerFighter';
 import { MultiplayerBossRush } from '@/components/MultiplayerBossRush';
@@ -334,6 +335,26 @@ const Index = () => {
             currentScreen="Boss Rush"
           />
           <BossRushGame
+            selectedCharacter={selectedCharacter}
+            onBack={goBack}
+            onChangeCharacter={changeCharacter}
+            onChangeMode={() => setCurrentScreen('mode-select')}
+          />
+        </>
+      );
+    }
+
+    // Star Wars Vader Duel (single player, standalone)
+    if (selectedMode === 'star-wars-shooter' && selectedCharacter) {
+      return (
+        <>
+          <FloatingNav
+            onHome={goHome}
+            showCharacterButton={true}
+            onChangeCharacter={changeCharacter}
+            currentScreen="Vader Duel"
+          />
+          <StarWarsShooter
             selectedCharacter={selectedCharacter}
             onBack={goBack}
             onChangeCharacter={changeCharacter}

@@ -7,7 +7,6 @@ import fnafEnemySprite from '@/assets/fnaf-enemy.png';
 import zombieEnemySprite from '@/assets/zombie-enemy.png';
 import skeletonEnemySprite from '@/assets/skeleton-enemy.png';
 import skeletonBossSprite from '@/assets/skeleton-boss.png';
-import vaderBossSprite from '@/assets/boss-vader.png';
 import candySprite from '@/assets/candy-collectible.png';
 import pumpkinDecoration from '@/assets/pumpkin-decoration.png';
 import ghostDecoration from '@/assets/ghost-decoration.png';
@@ -122,7 +121,6 @@ export const Game = ({ selectedCharacter, gameMode, onChangeCharacter, onChangeM
       game.loadImage(batDecoration, 'bat'),
       game.loadImage(secretTreasure, 'treasure'),
       ...(gameMode === 'candy-run' ? [game.loadImage(skeletonBossSprite, 'boss')] : []),
-      game.loadImage(vaderBossSprite, 'vader'),
     ]).then(() => {
       game.init(selectedLevel);
       game.start();
