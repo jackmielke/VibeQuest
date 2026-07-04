@@ -1781,6 +1781,40 @@ export class GameEngine {
     // Restore context
     this.ctx.restore();
 
+    // ===== Vader arena door (world-space, drawn after platforms, before Vader overlay) =====
+    if (this.vaderArenaConfig && (this.vaderArenaActive || this.vaderArenaCleared === false)) {
+      const arena = this.vaderArenaConfig;
+      const doorWorldX = arena.doorX;
+      // Slam animation: door drops from above into place
+      const slamOffset = this.vaderArenaActive ? (1 - this.vaderDoorAnim) * -arena.doorHeight : -arena.doorHeight;
+      const showDoor = this.vaderArenaActive; // hide once cleared
+      if (showDoor) {
+        this.ctx.save();
+        this.ctx.translate(-this.cameraX, 0);
+        const doorY = arena.doorTop + slamOffset;
+        // Door body
+        const grad = this.ctx.createLinearGradient(doorWorldX, doorY, doorWorldX + 40, doorY);
+        grad.addColorStop(0, '#3a2a1a');
+        grad.addColorStop(0.5, '#6b4a2a');
+        grad.addColorStop(1, '#3a2a1a');
+        this.ctx.fillStyle = grad;
+        this.ctx.fillRect(doorWorldX, doorY, 40, arena.doorHeight);
+        // Iron bands
+        this.ctx.fillStyle = '#1a1a1a';
+        this.ctx.fillRect(doorWorldX - 2, doorY + 30, 44, 8);
+        this.ctx.fillRect(doorWorldX - 2, doorY + arena.doorHeight - 40, 44, 8);
+        // Bolts
+        this.ctx.fillStyle = '#888';
+        for (const by of [doorY + 34, doorY + arena.doorHeight - 36]) {
+          this.ctx.beginPath();
+          this.ctx.arc(doorWorldX + 6, by, 3, 0, Math.PI * 2);
+          this.ctx.arc(doorWorldX + 34, by, 3, 0, Math.PI * 2);
+          this.ctx.fill();
+        }
+        this.ctx.restore();
+      }
+    }
+
     // ===== Vader boss & shockwaves (screen-space, drawn after camera restore) =====
     if (this.vaderBoss && this.vaderArenaActive) {
       const v = this.vaderBoss;
