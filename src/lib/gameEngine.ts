@@ -749,7 +749,7 @@ export class GameEngine {
       this.boss = null;
     }
 
-    this.goal = { ...world.goal, type: 'goal', visible: !world.boss && !world.vaderBoss };
+    this.goal = { ...world.goal, type: 'goal', visible: !world.boss };
   }
 
   private nextWorld() {
