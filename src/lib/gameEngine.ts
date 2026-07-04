@@ -1116,7 +1116,7 @@ export class GameEngine {
     }
 
     // Vader boss logic (screen-space attacks)
-    if (this.vaderBoss) {
+    if (this.vaderBoss && this.vaderArenaActive && !this.vaderArenaCleared) {
       const v = this.vaderBoss;
       if (v.hitFlash > 0) v.hitFlash -= deltaTime;
 
@@ -1174,6 +1174,49 @@ export class GameEngine {
       }
       // Remove shockwaves that have traveled off the left edge
       this.shockwaves = this.shockwaves.filter(sw => sw.x + sw.width > -20);
+
+      // Screen-space stomp: player can jump onto Vader's visible left half to damage him
+      const groundY = this.canvas.height - 100;
+      const vaderScreenX = this.canvas.width - v.width * 0.5;
+      const vaderScreenY = groundY - v.height;
+      const stompTop = vaderScreenY + v.height * 0.18; // shoulders/head area
+      const playerScreenX = this.player.x - this.cameraX;
+      const playerBottom = this.player.y + this.player.height;
+      const overlapsX =
+        playerScreenX + this.player.width > vaderScreenX &&
+        playerScreenX < this.canvas.width;
+      const landingOnTop =
+        this.player.velocityY > 0 &&
+        playerBottom > stompTop &&
+        playerBottom < stompTop + 40;
+      if (overlapsX && landingOnTop && v.hitFlash <= 0) {
+        v.health -= 1;
+        v.hitFlash = 0.5;
+        this.player.velocityY = -500;
+        this.createParticles(
+          this.player.x + this.player.width / 2,
+          this.player.y + this.player.height,
+          16,
+          ['#ef4444', '#ffffff', '#ff8888']
+        );
+        this.playStompSound();
+        if (v.health <= 0) {
+          // Defeated: clear arena, unlock camera, reveal goal
+          this.createParticles(
+            this.player.x + this.player.width / 2,
+            this.player.y,
+            60,
+            ['#ffffff', '#ef4444', '#fbbf24', '#f97316']
+          );
+          this.vaderArenaCleared = true;
+          this.vaderArenaActive = false;
+          this.shockwaves = [];
+          if (this.goal) this.goal.visible = true;
+          this.score += 25;
+          this.config.onScoreUpdate(this.score);
+          this.playSecretSound();
+        }
+      }
     }
 
     // Goal collision
