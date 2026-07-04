@@ -833,11 +833,6 @@ export class GameEngine {
     this.cameraX = this.player.x - this.canvas.width / 3;
     if (this.cameraX < 0) this.cameraX = 0;
 
-          if (this.player.velocityX < 0) this.player.velocityX = 0;
-        }
-      }
-    }
-
     // Platform collision
     this.player.isJumping = true;
     for (const platform of this.platforms) {
