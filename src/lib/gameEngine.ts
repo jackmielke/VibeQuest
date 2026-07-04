@@ -1705,6 +1705,109 @@ export class GameEngine {
 
     // Restore context
     this.ctx.restore();
+
+    // ===== Vader boss & shockwaves (screen-space, drawn after camera restore) =====
+    if (this.vaderBoss) {
+      const v = this.vaderBoss;
+      const groundY = this.canvas.height - 100;
+      // Vader stands with roughly half his body past the right edge
+      const vaderScreenX = this.canvas.width - v.width * 0.5;
+      const vaderScreenY = groundY - v.height;
+
+      // Menacing red ground glow beneath Vader
+      const glowPulse = 1 + Math.sin(time * 3) * 0.15;
+      const rg = this.ctx.createRadialGradient(
+        vaderScreenX + v.width * 0.35, groundY,
+        0,
+        vaderScreenX + v.width * 0.35, groundY,
+        v.width * 0.7 * glowPulse
+      );
+      rg.addColorStop(0, 'rgba(255, 40, 40, 0.4)');
+      rg.addColorStop(1, 'rgba(255, 40, 40, 0)');
+      this.ctx.fillStyle = rg;
+      this.ctx.fillRect(vaderScreenX - 100, groundY - 100, v.width + 100, 200);
+
+      // Draw Vader sprite
+      if (this.images['vader']) {
+        this.ctx.save();
+        if (v.hitFlash > 0) this.ctx.globalAlpha = 0.5 + Math.sin(time * 20) * 0.5;
+        this.ctx.shadowColor = 'rgba(255, 30, 30, 0.9)';
+        this.ctx.shadowBlur = 30;
+        this.ctx.drawImage(this.images['vader'], vaderScreenX, vaderScreenY, v.width, v.height);
+        this.ctx.restore();
+      } else {
+        // Fallback silhouette so the fight is always visible
+        this.ctx.fillStyle = '#111';
+        this.ctx.fillRect(vaderScreenX, vaderScreenY, v.width, v.height);
+      }
+
+      // Hand-raise windup indicator: a growing red charge orb above his raised arm
+      if (v.handRaise > 0.02) {
+        const orbX = vaderScreenX + v.width * 0.1;
+        const orbY = vaderScreenY + v.height * 0.25 - v.handRaise * 40;
+        const orbR = 10 + v.handRaise * 30 + Math.sin(time * 20) * 3;
+        const orbGrad = this.ctx.createRadialGradient(orbX, orbY, 0, orbX, orbY, orbR);
+        orbGrad.addColorStop(0, 'rgba(255, 220, 220, 1)');
+        orbGrad.addColorStop(0.4, 'rgba(255, 40, 40, 0.9)');
+        orbGrad.addColorStop(1, 'rgba(255, 40, 40, 0)');
+        this.ctx.fillStyle = orbGrad;
+        this.ctx.beginPath();
+        this.ctx.arc(orbX, orbY, orbR, 0, Math.PI * 2);
+        this.ctx.fill();
+
+        // Warning telegraph line along the ground
+        this.ctx.save();
+        this.ctx.globalAlpha = 0.35 + Math.sin(time * 18) * 0.2;
+        this.ctx.fillStyle = '#ff2222';
+        this.ctx.fillRect(0, groundY - 4, this.canvas.width, 4);
+        this.ctx.restore();
+      }
+
+      // Draw shockwaves as pulsing red bars low to the ground
+      for (const sw of this.shockwaves) {
+        this.ctx.save();
+        const pulse = 0.7 + Math.sin(time * 15 + sw.x * 0.05) * 0.3;
+        this.ctx.shadowColor = 'rgba(255, 50, 50, 1)';
+        this.ctx.shadowBlur = 20;
+        const grad = this.ctx.createLinearGradient(sw.x, sw.y, sw.x, sw.y + sw.height);
+        grad.addColorStop(0, `rgba(255, 220, 220, ${pulse})`);
+        grad.addColorStop(0.4, `rgba(255, 60, 60, ${pulse})`);
+        grad.addColorStop(1, `rgba(140, 0, 0, ${pulse * 0.7})`);
+        this.ctx.fillStyle = grad;
+        this.ctx.fillRect(sw.x, sw.y, sw.width, sw.height);
+
+        // Crackle dots
+        this.ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+        for (let i = 0; i < 4; i++) {
+          const cx = sw.x + Math.random() * sw.width;
+          const cy = sw.y + Math.random() * sw.height;
+          this.ctx.beginPath();
+          this.ctx.arc(cx, cy, 1.5, 0, Math.PI * 2);
+          this.ctx.fill();
+        }
+        this.ctx.restore();
+      }
+
+      // Vader health bar (top-right, screen-space)
+      const hbW = 240;
+      const hbH = 12;
+      const hbX = this.canvas.width - hbW - 20;
+      const hbY = 20;
+      this.ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      this.ctx.fillRect(hbX - 4, hbY - 4, hbW + 8, hbH + 8);
+      this.ctx.fillStyle = '#330000';
+      this.ctx.fillRect(hbX, hbY, hbW, hbH);
+      this.ctx.fillStyle = '#ef4444';
+      this.ctx.fillRect(hbX, hbY, hbW * (v.health / v.maxHealth), hbH);
+      this.ctx.strokeStyle = '#ffffff';
+      this.ctx.lineWidth = 1.5;
+      this.ctx.strokeRect(hbX, hbY, hbW, hbH);
+      this.ctx.fillStyle = '#ffffff';
+      this.ctx.font = 'bold 12px sans-serif';
+      this.ctx.textAlign = 'right';
+      this.ctx.fillText('DARTH VADER', hbX + hbW, hbY - 6);
+      this.ctx.textAlign = 'left';
+    }
   }
 
   private gameLoop = (currentTime: number) => {
