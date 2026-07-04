@@ -14,6 +14,17 @@ export interface WorldData {
   decorations?: Array<{ x: number; y: number; width: number; height: number; type: 'pumpkin' | 'ghost' | 'bat' }>;
   secrets?: Array<{ x: number; y: number; width: number; height: number; floatOffset: number }>;
   boss?: { x: number; y: number; width: number; height: number; health: number };
+  // Special "Vader" boss: rendered half-off-screen on the right, uses a
+  // low ground-shockwave attack that the player jumps over.
+  vaderBoss?: {
+    width: number;
+    height: number;
+    health: number;
+    attackInterval: number; // seconds between shockwaves
+    windupTime: number;     // seconds of hand-raise before shockwave spawns
+    shockwaveSpeed: number; // px/sec, moves leftward
+    shockwaveHeight: number;
+  };
 }
 
 export const WORLDS: WorldData[] = [
@@ -279,5 +290,45 @@ export const WORLDS: WorldData[] = [
     secrets: [],
     boss: { x: 600, y: 200, width: 120, height: 160, health: 10 },
     goal: { x: 550, y: 420, width: 80, height: 80 },
+  },
+
+  // World 6: Darth Vader's Arena - short run-in to a shockwave duel
+  {
+    name: "Vader's Arena",
+    theme: {
+      background: "linear-gradient(to bottom, #050510 0%, #1a0620 100%)",
+      platformColor: "#2a2a2a",
+      accentColor: "#ff2222",
+    },
+    playerStart: { x: 80, y: 380 },
+    platforms: [
+      // Solid arena floor
+      { x: 0, y: 500, width: 1400, height: 100 },
+      // A couple of low cover platforms to make jumping the shockwave feel good
+      { x: 320, y: 430, width: 90, height: 20 },
+      { x: 620, y: 400, width: 100, height: 20 },
+    ],
+    coins: [
+      { x: 350, y: 380, width: 30, height: 30, floatOffset: 0 },
+      { x: 650, y: 350, width: 30, height: 30, floatOffset: 1 },
+      { x: 900, y: 450, width: 30, height: 30, floatOffset: 2 },
+    ],
+    shields: [],
+    enemies: [],
+    decorations: [
+      { x: 200, y: 450, width: 50, height: 50, type: 'bat' },
+      { x: 800, y: 450, width: 50, height: 50, type: 'ghost' },
+    ],
+    secrets: [],
+    vaderBoss: {
+      width: 360,
+      height: 480,
+      health: 5,
+      attackInterval: 2.6,
+      windupTime: 0.9,
+      shockwaveSpeed: 260,
+      shockwaveHeight: 36,
+    },
+    goal: { x: 1200, y: 420, width: 80, height: 80 },
   },
 ];
