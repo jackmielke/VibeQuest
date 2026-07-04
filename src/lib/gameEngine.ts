@@ -77,6 +77,23 @@ export class GameEngine {
   private decorations: Array<GameObject & { decorationType: string }> = [];
   private enemies: Enemy[] = [];
   private boss: (GameObject & { health: number; maxHealth: number; velocityX: number; direction: number; attackCooldown: number }) | null = null;
+  // Vader boss (screen-space): stands half-off the right edge, fires low ground shockwaves the player jumps over.
+  private vaderBoss: {
+    width: number;
+    height: number;
+    health: number;
+    maxHealth: number;
+    attackInterval: number;
+    windupTime: number;
+    shockwaveSpeed: number;
+    shockwaveHeight: number;
+    attackTimer: number;   // counts down to next attack
+    windupTimer: number;   // >0 while hand is raised, spawns shockwave when it hits 0
+    handRaise: number;     // 0..1 anim value for hand raise
+    hitFlash: number;
+  } | null = null;
+  // Shockwaves live in screen-space; x is a screen x-coordinate moving leftward.
+  private shockwaves: Array<{ x: number; y: number; width: number; height: number; hitCooldown: number }> = [];
   private goal: (GameObject & { visible: boolean }) | null = null;
   private score = 0;
   private cameraX = 0;
@@ -747,6 +764,28 @@ export class GameEngine {
       };
     } else {
       this.boss = null;
+    }
+
+    // Load Vader boss if present
+    this.shockwaves = [];
+    if (world.vaderBoss) {
+      const v = world.vaderBoss;
+      this.vaderBoss = {
+        width: v.width,
+        height: v.height,
+        health: v.health,
+        maxHealth: v.health,
+        attackInterval: v.attackInterval,
+        windupTime: v.windupTime,
+        shockwaveSpeed: v.shockwaveSpeed,
+        shockwaveHeight: v.shockwaveHeight,
+        attackTimer: 1.5, // small delay before first attack
+        windupTimer: 0,
+        handRaise: 0,
+        hitFlash: 0,
+      };
+    } else {
+      this.vaderBoss = null;
     }
 
     // Load goal - hide it if there's a boss
