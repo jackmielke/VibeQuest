@@ -1782,7 +1782,7 @@ export class GameEngine {
     this.ctx.restore();
 
     // ===== Vader boss & shockwaves (screen-space, drawn after camera restore) =====
-    if (this.vaderBoss && (this.vaderArenaActive || this.vaderArenaCleared === false && false)) {
+    if (this.vaderBoss && this.vaderArenaActive) {
       const v = this.vaderBoss;
       const groundY = this.canvas.height - 100;
       // Vader stands with roughly half his body past the right edge
