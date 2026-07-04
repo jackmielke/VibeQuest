@@ -1083,6 +1083,67 @@ export class GameEngine {
       }
     }
 
+    // Vader boss logic (screen-space attacks)
+    if (this.vaderBoss) {
+      const v = this.vaderBoss;
+      if (v.hitFlash > 0) v.hitFlash -= deltaTime;
+
+      if (v.windupTimer > 0) {
+        // Winding up: hand raised, then spawn shockwave when timer hits 0
+        v.windupTimer -= deltaTime;
+        v.handRaise = Math.min(1, v.handRaise + deltaTime * 4);
+        if (v.windupTimer <= 0) {
+          // Spawn shockwave at Vader's feet on the right edge of the screen
+          const groundY = this.canvas.height - 100; // matches arena floor at y=500 in a 600 canvas
+          const spawnX = this.canvas.width - 80; // near Vader's feet on screen
+          this.shockwaves.push({
+            x: spawnX,
+            y: groundY - v.shockwaveHeight,
+            width: 60,
+            height: v.shockwaveHeight,
+            hitCooldown: 0,
+          });
+          v.attackTimer = v.attackInterval;
+        }
+      } else {
+        v.handRaise = Math.max(0, v.handRaise - deltaTime * 3);
+        v.attackTimer -= deltaTime;
+        if (v.attackTimer <= 0) {
+          v.windupTimer = v.windupTime;
+        }
+      }
+
+      // Update shockwaves (screen-space)
+      for (const sw of this.shockwaves) {
+        sw.x -= v.shockwaveSpeed * deltaTime;
+        if (sw.hitCooldown > 0) sw.hitCooldown -= deltaTime;
+
+        // Convert player position to screen-space for collision
+        const playerScreenX = this.player.x - this.cameraX;
+        const playerScreenY = this.player.y;
+        const playerRect = {
+          x: playerScreenX,
+          y: playerScreenY,
+          width: this.player.width,
+          height: this.player.height,
+        };
+        if (
+          sw.hitCooldown <= 0 &&
+          !this.isInvulnerable &&
+          !this.shieldActive &&
+          playerRect.x < sw.x + sw.width &&
+          playerRect.x + playerRect.width > sw.x &&
+          playerRect.y < sw.y + sw.height &&
+          playerRect.y + playerRect.height > sw.y
+        ) {
+          sw.hitCooldown = 0.5;
+          this.loseLife();
+        }
+      }
+      // Remove shockwaves that have traveled off the left edge
+      this.shockwaves = this.shockwaves.filter(sw => sw.x + sw.width > -20);
+    }
+
     // Goal collision
     if (this.goal && this.checkCollision(this.player, this.goal)) {
       this.playLevelClearSound();
