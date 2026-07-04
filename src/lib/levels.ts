@@ -25,6 +25,16 @@ export interface WorldData {
     shockwaveSpeed: number; // px/sec, moves leftward
     shockwaveHeight: number;
   };
+  // Arena lock trigger for the Vader fight: when the player crosses triggerX,
+  // a door slams shut at doorX and the camera locks at cameraLockX so Vader
+  // stays half-off the right side of the screen.
+  vaderArena?: {
+    triggerX: number;
+    doorX: number;
+    doorTop: number;
+    doorHeight: number;
+    cameraLockX: number;
+  };
 }
 
 export const WORLDS: WorldData[] = [
@@ -47,6 +57,11 @@ export const WORLDS: WorldData[] = [
       { x: 1800, y: 380, width: 250, height: 30 },
       { x: 2100, y: 320, width: 200, height: 30 },
       { x: 2400, y: 400, width: 300, height: 100 },
+      // Boss arena floor (solid ground for the fight)
+      { x: 2700, y: 500, width: 900, height: 100 },
+      // A couple of low cover platforms inside the arena for satisfying jumps
+      { x: 2900, y: 430, width: 90, height: 20 },
+      { x: 3150, y: 400, width: 100, height: 20 },
     ],
     coins: [
       { x: 520, y: 400, width: 30, height: 30, floatOffset: 0 },
@@ -75,7 +90,24 @@ export const WORLDS: WorldData[] = [
     secrets: [
       { x: 650, y: 350, width: 45, height: 45, floatOffset: 4 },
     ],
-    goal: { x: 2550, y: 320, width: 80, height: 80 },
+    // Goal is now inside the arena, revealed after Vader is defeated
+    goal: { x: 3450, y: 420, width: 80, height: 80 },
+    vaderBoss: {
+      width: 360,
+      height: 480,
+      health: 5,
+      attackInterval: 2.6,
+      windupTime: 0.9,
+      shockwaveSpeed: 260,
+      shockwaveHeight: 36,
+    },
+    vaderArena: {
+      triggerX: 2780,     // once past this, the door slams behind you
+      doorX: 2750,        // world x of the door barrier
+      doorTop: 260,       // covers roughly from y=260 down to the floor at 500
+      doorHeight: 240,
+      cameraLockX: 2700,  // camera locked here so Vader sits half-off the right edge
+    },
   },
 
   // World 2: Cloud Castles - Majestic floating fortresses
@@ -290,45 +322,5 @@ export const WORLDS: WorldData[] = [
     secrets: [],
     boss: { x: 600, y: 200, width: 120, height: 160, health: 10 },
     goal: { x: 550, y: 420, width: 80, height: 80 },
-  },
-
-  // World 6: Darth Vader's Arena - short run-in to a shockwave duel
-  {
-    name: "Vader's Arena",
-    theme: {
-      background: "linear-gradient(to bottom, #050510 0%, #1a0620 100%)",
-      platformColor: "#2a2a2a",
-      accentColor: "#ff2222",
-    },
-    playerStart: { x: 80, y: 380 },
-    platforms: [
-      // Solid arena floor
-      { x: 0, y: 500, width: 1400, height: 100 },
-      // A couple of low cover platforms to make jumping the shockwave feel good
-      { x: 320, y: 430, width: 90, height: 20 },
-      { x: 620, y: 400, width: 100, height: 20 },
-    ],
-    coins: [
-      { x: 350, y: 380, width: 30, height: 30, floatOffset: 0 },
-      { x: 650, y: 350, width: 30, height: 30, floatOffset: 1 },
-      { x: 900, y: 450, width: 30, height: 30, floatOffset: 2 },
-    ],
-    shields: [],
-    enemies: [],
-    decorations: [
-      { x: 200, y: 450, width: 50, height: 50, type: 'bat' },
-      { x: 800, y: 450, width: 50, height: 50, type: 'ghost' },
-    ],
-    secrets: [],
-    vaderBoss: {
-      width: 360,
-      height: 480,
-      health: 5,
-      attackInterval: 2.6,
-      windupTime: 0.9,
-      shockwaveSpeed: 260,
-      shockwaveHeight: 36,
-    },
-    goal: { x: 1200, y: 420, width: 80, height: 80 },
   },
 ];

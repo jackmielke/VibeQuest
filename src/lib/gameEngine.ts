@@ -94,6 +94,11 @@ export class GameEngine {
   } | null = null;
   // Shockwaves live in screen-space; x is a screen x-coordinate moving leftward.
   private shockwaves: Array<{ x: number; y: number; width: number; height: number; hitCooldown: number }> = [];
+  // Vader arena lock state
+  private vaderArenaActive = false;
+  private vaderArenaCleared = false;
+  private vaderArenaConfig: { triggerX: number; doorX: number; doorTop: number; doorHeight: number; cameraLockX: number } | null = null;
+  private vaderDoorAnim = 0; // 0..1 slam animation
   private goal: (GameObject & { visible: boolean }) | null = null;
   private score = 0;
   private cameraX = 0;
@@ -768,6 +773,10 @@ export class GameEngine {
 
     // Load Vader boss if present
     this.shockwaves = [];
+    this.vaderArenaActive = false;
+    this.vaderArenaCleared = false;
+    this.vaderArenaConfig = world.vaderArena ?? null;
+    this.vaderDoorAnim = 0;
     if (world.vaderBoss) {
       const v = world.vaderBoss;
       this.vaderBoss = {
@@ -789,7 +798,7 @@ export class GameEngine {
     }
 
     // Load goal - hide it if there's a boss
-    this.goal = { ...world.goal, type: 'goal', visible: !world.boss };
+    this.goal = { ...world.goal, type: 'goal', visible: !world.boss && !world.vaderBoss };
   }
 
   private nextWorld() {
@@ -872,6 +881,29 @@ export class GameEngine {
     // Camera follows player
     this.cameraX = this.player.x - this.canvas.width / 3;
     if (this.cameraX < 0) this.cameraX = 0;
+
+    // Vader arena trigger + camera lock
+    if (this.vaderArenaConfig && this.vaderBoss) {
+      const arena = this.vaderArenaConfig;
+      if (!this.vaderArenaActive && !this.vaderArenaCleared && this.player.x > arena.triggerX) {
+        this.vaderArenaActive = true;
+        this.vaderDoorAnim = 0;
+        // Kick off Vader's first attack shortly after entering
+        this.vaderBoss.attackTimer = 1.2;
+      }
+      if (this.vaderArenaActive && !this.vaderArenaCleared) {
+        // Lock camera so Vader stays half-off the right edge
+        this.cameraX = arena.cameraLockX;
+        // Slam door animation
+        this.vaderDoorAnim = Math.min(1, this.vaderDoorAnim + deltaTime * 3);
+        // Block player from backtracking through the door
+        const doorRight = arena.doorX + 24;
+        if (this.player.x < doorRight) {
+          this.player.x = doorRight;
+          if (this.player.velocityX < 0) this.player.velocityX = 0;
+        }
+      }
+    }
 
     // Platform collision
     this.player.isJumping = true;
@@ -1084,7 +1116,7 @@ export class GameEngine {
     }
 
     // Vader boss logic (screen-space attacks)
-    if (this.vaderBoss) {
+    if (this.vaderBoss && this.vaderArenaActive && !this.vaderArenaCleared) {
       const v = this.vaderBoss;
       if (v.hitFlash > 0) v.hitFlash -= deltaTime;
 
@@ -1142,6 +1174,49 @@ export class GameEngine {
       }
       // Remove shockwaves that have traveled off the left edge
       this.shockwaves = this.shockwaves.filter(sw => sw.x + sw.width > -20);
+
+      // Screen-space stomp: player can jump onto Vader's visible left half to damage him
+      const groundY = this.canvas.height - 100;
+      const vaderScreenX = this.canvas.width - v.width * 0.5;
+      const vaderScreenY = groundY - v.height;
+      const stompTop = vaderScreenY + v.height * 0.18; // shoulders/head area
+      const playerScreenX = this.player.x - this.cameraX;
+      const playerBottom = this.player.y + this.player.height;
+      const overlapsX =
+        playerScreenX + this.player.width > vaderScreenX &&
+        playerScreenX < this.canvas.width;
+      const landingOnTop =
+        this.player.velocityY > 0 &&
+        playerBottom > stompTop &&
+        playerBottom < stompTop + 40;
+      if (overlapsX && landingOnTop && v.hitFlash <= 0) {
+        v.health -= 1;
+        v.hitFlash = 0.5;
+        this.player.velocityY = -500;
+        this.createParticles(
+          this.player.x + this.player.width / 2,
+          this.player.y + this.player.height,
+          16,
+          ['#ef4444', '#ffffff', '#ff8888']
+        );
+        this.playStompSound();
+        if (v.health <= 0) {
+          // Defeated: clear arena, unlock camera, reveal goal
+          this.createParticles(
+            this.player.x + this.player.width / 2,
+            this.player.y,
+            60,
+            ['#ffffff', '#ef4444', '#fbbf24', '#f97316']
+          );
+          this.vaderArenaCleared = true;
+          this.vaderArenaActive = false;
+          this.shockwaves = [];
+          if (this.goal) this.goal.visible = true;
+          this.score += 25;
+          this.config.onScoreUpdate(this.score);
+          this.playSecretSound();
+        }
+      }
     }
 
     // Goal collision
@@ -1706,8 +1781,42 @@ export class GameEngine {
     // Restore context
     this.ctx.restore();
 
+    // ===== Vader arena door (world-space, drawn after platforms, before Vader overlay) =====
+    if (this.vaderArenaConfig && (this.vaderArenaActive || this.vaderArenaCleared === false)) {
+      const arena = this.vaderArenaConfig;
+      const doorWorldX = arena.doorX;
+      // Slam animation: door drops from above into place
+      const slamOffset = this.vaderArenaActive ? (1 - this.vaderDoorAnim) * -arena.doorHeight : -arena.doorHeight;
+      const showDoor = this.vaderArenaActive; // hide once cleared
+      if (showDoor) {
+        this.ctx.save();
+        this.ctx.translate(-this.cameraX, 0);
+        const doorY = arena.doorTop + slamOffset;
+        // Door body
+        const grad = this.ctx.createLinearGradient(doorWorldX, doorY, doorWorldX + 40, doorY);
+        grad.addColorStop(0, '#3a2a1a');
+        grad.addColorStop(0.5, '#6b4a2a');
+        grad.addColorStop(1, '#3a2a1a');
+        this.ctx.fillStyle = grad;
+        this.ctx.fillRect(doorWorldX, doorY, 40, arena.doorHeight);
+        // Iron bands
+        this.ctx.fillStyle = '#1a1a1a';
+        this.ctx.fillRect(doorWorldX - 2, doorY + 30, 44, 8);
+        this.ctx.fillRect(doorWorldX - 2, doorY + arena.doorHeight - 40, 44, 8);
+        // Bolts
+        this.ctx.fillStyle = '#888';
+        for (const by of [doorY + 34, doorY + arena.doorHeight - 36]) {
+          this.ctx.beginPath();
+          this.ctx.arc(doorWorldX + 6, by, 3, 0, Math.PI * 2);
+          this.ctx.arc(doorWorldX + 34, by, 3, 0, Math.PI * 2);
+          this.ctx.fill();
+        }
+        this.ctx.restore();
+      }
+    }
+
     // ===== Vader boss & shockwaves (screen-space, drawn after camera restore) =====
-    if (this.vaderBoss) {
+    if (this.vaderBoss && this.vaderArenaActive) {
       const v = this.vaderBoss;
       const groundY = this.canvas.height - 100;
       // Vader stands with roughly half his body past the right edge
