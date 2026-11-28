@@ -24,7 +24,7 @@ const BOLT_COOLDOWN = 0.22;
 const VADER_W = 340;
 const VADER_H = 460;
 const VADER_MAX_HP = 20;
-const SHOCKWAVE_H = 34;
+const SHOCKWAVE_H = 50;
 const SHOCKWAVE_SPEED = 300;
 const ATTACK_INTERVAL = 2.4;
 const WINDUP_TIME = 0.85;
@@ -53,7 +53,7 @@ export const StarWarsShooter = ({
     player: { x: 120, y: GROUND_Y - PLAYER_H, vx: 0, vy: 0, onGround: true, dir: 1, invuln: 0, boltCooldown: 0 },
     bolts: [] as Bolt[],
     shockwaves: [] as Shockwave[],
-    vader: { hp: VADER_MAX_HP, attackTimer: 1.5, windup: 0, handRaise: 0, hitFlash: 0 },
+    vader: { hp: VADER_MAX_HP, attackTimer: 1.5, windup: 0, handRaise: 0, hitFlash: 0, recoil: 0 },
     score: 0,
     lives: 3,
     gameOver: false,
@@ -134,7 +134,7 @@ export const StarWarsShooter = ({
     s.player = { x: 120, y: GROUND_Y - PLAYER_H, vx: 0, vy: 0, onGround: true, dir: 1, invuln: 0, boltCooldown: 0 };
     s.bolts = [];
     s.shockwaves = [];
-    s.vader = { hp: VADER_MAX_HP, attackTimer: 1.5, windup: 0, handRaise: 0, hitFlash: 0 };
+    s.vader = { hp: VADER_MAX_HP, attackTimer: 1.5, windup: 0, handRaise: 0, hitFlash: 0, recoil: 0 };
     s.score = 0;
     s.lives = 3;
     s.gameOver = false;
@@ -232,6 +232,7 @@ export const StarWarsShooter = ({
       // ---- Vader logic ----
       const v = s.vader;
       if (v.hitFlash > 0) v.hitFlash -= dt;
+      if (v.recoil > 0) v.recoil = Math.max(0, v.recoil - dt * 2.5);
       if (v.windup > 0) {
         v.windup -= dt;
         v.handRaise = Math.min(1, v.handRaise + dt * 4);
@@ -240,11 +241,12 @@ export const StarWarsShooter = ({
           s.shockwaves.push({
             x: vaderScreenX,
             y: GROUND_Y - SHOCKWAVE_H,
-            w: 64,
+            w: 96,
             h: SHOCKWAVE_H,
             hitCooldown: 0,
           });
           v.attackTimer = ATTACK_INTERVAL;
+          v.recoil = 1;
         }
       } else {
         v.handRaise = Math.max(0, v.handRaise - dt * 3);
@@ -338,7 +340,18 @@ export const StarWarsShooter = ({
         if (v.hitFlash > 0) ctx.globalAlpha = 0.5 + Math.sin(t * 30) * 0.5;
         ctx.shadowColor = 'rgba(255,30,30,0.9)';
         ctx.shadowBlur = 28;
-        ctx.drawImage(s.vaderImg, vaderScreenX, vaderScreenY, VADER_W, VADER_H);
+        // Breathing + sway, lean back on wind-up, lunge forward on release
+        const breathe = Math.sin(t * 2.2);
+        const sx = 1 + breathe * 0.015;
+        const sy = 1 - breathe * 0.02 + v.handRaise * 0.04;
+        const lean = -v.handRaise * 0.06 + v.recoil * 0.1 + Math.sin(t * 1.3) * 0.015;
+        const shake = v.windup > 0 ? (Math.random() - 0.5) * 4 * v.handRaise : 0;
+        const pivotX = vaderScreenX + VADER_W / 2;
+        const pivotY = vaderScreenY + VADER_H;
+        ctx.translate(pivotX + shake - v.recoil * 18, pivotY + v.recoil * 6);
+        ctx.rotate(lean);
+        ctx.scale(sx, sy);
+        ctx.drawImage(s.vaderImg, -VADER_W / 2, -VADER_H, VADER_W, VADER_H);
         ctx.restore();
       } else {
         ctx.fillStyle = '#111';
@@ -366,24 +379,52 @@ export const StarWarsShooter = ({
         ctx.restore();
       }
 
-      // Shockwaves
+      // Shockwaves drawn as curling ocean waves (moving left, crest at front)
       for (const sw of s.shockwaves) {
+        const x0 = sw.x, x1 = sw.x + sw.w, base = sw.y + sw.h, top = sw.y;
+        const bob = Math.sin(t * 10 + sw.x * 0.03) * 3;
         ctx.save();
-        const pulse = 0.7 + Math.sin(t * 15 + sw.x * 0.05) * 0.3;
-        ctx.shadowColor = 'rgba(255,50,50,1)';
-        ctx.shadowBlur = 18;
-        const sg = ctx.createLinearGradient(sw.x, sw.y, sw.x, sw.y + sw.h);
-        sg.addColorStop(0, `rgba(255,220,220,${pulse})`);
-        sg.addColorStop(0.4, `rgba(255,60,60,${pulse})`);
-        sg.addColorStop(1, `rgba(140,0,0,${pulse * 0.7})`);
-        ctx.fillStyle = sg;
-        ctx.fillRect(sw.x, sw.y, sw.w, sw.h);
-        ctx.fillStyle = 'rgba(255,255,255,0.9)';
-        for (let i = 0; i < 4; i++) {
+        ctx.shadowColor = 'rgba(80,180,255,0.8)';
+        ctx.shadowBlur = 14;
+        const wg = ctx.createLinearGradient(0, top, 0, base);
+        wg.addColorStop(0, '#7fe0ff');
+        wg.addColorStop(0.5, '#1e88d6');
+        wg.addColorStop(1, '#0a3d7a');
+        ctx.fillStyle = wg;
+        ctx.beginPath();
+        ctx.moveTo(x1 + 30, base);
+        ctx.quadraticCurveTo(x1, base - sw.h * 0.3, x0 + sw.w * 0.45, top + bob);
+        ctx.quadraticCurveTo(x0 + sw.w * 0.1, top - 6 + bob, x0 - 4, top + sw.h * 0.35);
+        ctx.quadraticCurveTo(x0 + sw.w * 0.18, top + sw.h * 0.3, x0 + sw.w * 0.2, top + sw.h * 0.55);
+        ctx.quadraticCurveTo(x0 + sw.w * 0.05, base - 6, x0 - 10, base);
+        ctx.closePath();
+        ctx.fill();
+        // Inner curl (tube)
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = 'rgba(5,30,70,0.7)';
+        ctx.beginPath();
+        ctx.ellipse(x0 + sw.w * 0.24, top + sw.h * 0.5, sw.w * 0.08, sw.h * 0.16, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Foam on crest
+        ctx.fillStyle = 'rgba(255,255,255,0.95)';
+        for (let i = 0; i < 7; i++) {
+          const fx = x0 + sw.w * (0.02 + i * 0.07) + Math.sin(t * 14 + i) * 2;
+          const fy = top + bob + Math.abs(i - 2) * 3 - 2;
           ctx.beginPath();
-          ctx.arc(sw.x + Math.random() * sw.w, sw.y + Math.random() * sw.h, 1.5, 0, Math.PI * 2);
+          ctx.arc(fx, fy, 3.5 - i * 0.3, 0, Math.PI * 2);
           ctx.fill();
         }
+        // Spray droplets
+        for (let i = 0; i < 5; i++) {
+          ctx.globalAlpha = 0.5 + Math.random() * 0.5;
+          ctx.beginPath();
+          ctx.arc(x0 - Math.random() * 14, top + Math.random() * sw.h * 0.5, 1.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+        // Foamy wake along the ground
+        ctx.fillStyle = 'rgba(200,240,255,0.6)';
+        ctx.fillRect(x0, base - 3, sw.w + 50, 3);
         ctx.restore();
       }
 
