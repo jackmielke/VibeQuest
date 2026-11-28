@@ -30,6 +30,8 @@ const ATTACK_INTERVAL = 2.4;
 const WINDUP_TIME = 0.85;
 
 interface Bolt { x: number; y: number; vx: number; alive: boolean }
+interface Trooper { x: number; hp: number; shootTimer: number; phase: number; dir: number; hitFlash: number }
+interface EnemyBolt { x: number; y: number; vx: number; alive: boolean }
 interface Shockwave { x: number; y: number; w: number; h: number; hitCooldown: number }
 
 export const StarWarsShooter = ({
@@ -53,7 +55,10 @@ export const StarWarsShooter = ({
     player: { x: 120, y: GROUND_Y - PLAYER_H, vx: 0, vy: 0, onGround: true, dir: 1, invuln: 0, boltCooldown: 0 },
     bolts: [] as Bolt[],
     shockwaves: [] as Shockwave[],
-    vader: { hp: VADER_MAX_HP, attackTimer: 1.5, windup: 0, handRaise: 0, hitFlash: 0, recoil: 0 },
+    troopers: [] as Trooper[],
+    enemyBolts: [] as EnemyBolt[],
+    trooperTimer: 4,
+    vader: { hp: VADER_MAX_HP, attackTimer: 1.5, windup: 0, handRaise: 0, hitFlash: 0, recoil: 0, offset: 0, walkDir: -1, walkPhase: 0 },
     score: 0,
     lives: 3,
     gameOver: false,
@@ -134,7 +139,10 @@ export const StarWarsShooter = ({
     s.player = { x: 120, y: GROUND_Y - PLAYER_H, vx: 0, vy: 0, onGround: true, dir: 1, invuln: 0, boltCooldown: 0 };
     s.bolts = [];
     s.shockwaves = [];
-    s.vader = { hp: VADER_MAX_HP, attackTimer: 1.5, windup: 0, handRaise: 0, hitFlash: 0, recoil: 0 };
+    s.troopers = [];
+    s.enemyBolts = [];
+    s.trooperTimer = 4;
+    s.vader = { hp: VADER_MAX_HP, attackTimer: 1.5, windup: 0, handRaise: 0, hitFlash: 0, recoil: 0, offset: 0, walkDir: -1, walkPhase: 0 };
     s.score = 0;
     s.lives = 3;
     s.gameOver = false;
@@ -158,15 +166,17 @@ export const StarWarsShooter = ({
     s.running = true;
     s.lastT = performance.now();
 
-    const vaderScreenX = CANVAS_W - VADER_W * 0.5; // half sticks out
+    const vaderBaseX = CANVAS_W - VADER_W * 0.5; // half sticks out
     const vaderScreenY = GROUND_Y - VADER_H + 40; // small ground overlap
-    const vaderHitLeft = vaderScreenX + 30;
-    const vaderHitRight = CANVAS_W; // damage on left visible half
+    const vaderHitRight = CANVAS_W;
+    const TROOPER_W = 40, TROOPER_H = 74;
 
     const step = (now: number) => {
       if (!s.running) return;
       const dt = Math.min((now - s.lastT) / 1000, 0.05);
       s.lastT = now;
+      const vaderScreenX = vaderBaseX + s.vader.offset;
+      const vaderHitLeft = vaderScreenX + 30;
 
       // ---- Input ----
       const K = s.keys;
@@ -212,6 +222,12 @@ export const StarWarsShooter = ({
       for (const b of s.bolts) {
         b.x += b.vx * dt;
         if (b.x > CANVAS_W + 40 || b.x < -40) b.alive = false;
+        for (const tr of s.troopers) {
+          if (b.alive && tr.hp > 0 && b.x > tr.x && b.x < tr.x + TROOPER_W && b.y > GROUND_Y - TROOPER_H && b.y < GROUND_Y) {
+            b.alive = false; tr.hp -= 1; tr.hitFlash = 0.2;
+            if (tr.hp <= 0) { s.score += 25; setScore(s.score); }
+          }
+        }
         // Hit Vader
         if (b.alive && b.x > vaderHitLeft && b.x < vaderHitRight && b.y > vaderScreenY + 60 && b.y < vaderScreenY + VADER_H - 80) {
           b.alive = false;
@@ -233,6 +249,41 @@ export const StarWarsShooter = ({
       const v = s.vader;
       if (v.hitFlash > 0) v.hitFlash -= dt;
       if (v.recoil > 0) v.recoil = Math.max(0, v.recoil - dt * 2.5);
+      // Pace back and forth when not attacking
+      if (v.windup <= 0 && v.recoil <= 0) {
+        v.offset += v.walkDir * 45 * dt;
+        v.walkPhase += dt * 6;
+        if (v.offset < -90) { v.offset = -90; v.walkDir = 1; }
+        if (v.offset > 0) { v.offset = 0; v.walkDir = -1; }
+      }
+      // ---- Stormtroopers ----
+      s.trooperTimer -= dt;
+      if (s.trooperTimer <= 0 && s.troopers.length < 2) {
+        s.troopers.push({ x: -TROOPER_W, hp: 2, shootTimer: 1.2, phase: 0, dir: 1, hitFlash: 0 });
+        s.trooperTimer = 7;
+      }
+      for (const tr of s.troopers) {
+        if (tr.hitFlash > 0) tr.hitFlash -= dt;
+        const dist = p.x - tr.x;
+        tr.dir = dist >= 0 ? 1 : -1;
+        if (Math.abs(dist) > 220) { tr.x += tr.dir * 90 * dt; tr.phase += dt * 9; }
+        else tr.phase *= 0.9;
+        tr.shootTimer -= dt;
+        if (tr.shootTimer <= 0) {
+          tr.shootTimer = 1.8;
+          s.enemyBolts.push({ x: tr.x + (tr.dir > 0 ? TROOPER_W : 0), y: GROUND_Y - TROOPER_H * 0.55, vx: 420 * tr.dir, alive: true });
+        }
+      }
+      s.troopers = s.troopers.filter(tr => tr.hp > 0);
+      for (const eb of s.enemyBolts) {
+        eb.x += eb.vx * dt;
+        if (eb.x < -40 || eb.x > CANVAS_W + 40) eb.alive = false;
+        if (eb.alive && p.invuln <= 0 && eb.x > p.x && eb.x < p.x + PLAYER_W && eb.y > p.y && eb.y < p.y + PLAYER_H) {
+          eb.alive = false; s.lives -= 1; p.invuln = 1.5; setLives(s.lives);
+          if (s.lives <= 0 && !s.gameOver) { s.gameOver = true; s.running = false; setIsGameOver(true); }
+        }
+      }
+      s.enemyBolts = s.enemyBolts.filter(eb => eb.alive);
       if (v.windup > 0) {
         v.windup -= dt;
         v.handRaise = Math.min(1, v.handRaise + dt * 4);
@@ -348,10 +399,53 @@ export const StarWarsShooter = ({
         const shake = v.windup > 0 ? (Math.random() - 0.5) * 4 * v.handRaise : 0;
         const pivotX = vaderScreenX + VADER_W / 2;
         const pivotY = vaderScreenY + VADER_H;
-        ctx.translate(pivotX + shake - v.recoil * 18, pivotY + v.recoil * 6);
-        ctx.rotate(lean);
+        const walking = v.windup <= 0 && v.recoil <= 0;
+        const stepBob = walking ? -Math.abs(Math.sin(v.walkPhase)) * 10 : 0;
+        const stepTilt = walking ? Math.sin(v.walkPhase) * 0.035 : 0;
+        ctx.translate(pivotX + shake - v.recoil * 18, pivotY + v.recoil * 6 + stepBob);
+        ctx.rotate(lean + stepTilt);
         ctx.scale(sx, sy);
-        ctx.drawImage(s.vaderImg, -VADER_W / 2, -VADER_H, VADER_W, VADER_H);
+        // Body twists toward the attack
+        ctx.save();
+        ctx.translate(0, -VADER_H * 0.5);
+        ctx.rotate(-v.handRaise * 0.08 + v.recoil * 0.12);
+        ctx.drawImage(s.vaderImg, -VADER_W / 2, -VADER_H * 0.5, VADER_W, VADER_H);
+        ctx.restore();
+        // Attack arm: hangs, rises overhead on wind-up, slams down on release
+        ctx.shadowBlur = 0;
+        const shX = -VADER_W * 0.22, shY = -VADER_H * 0.64;
+        const restA = Math.PI * 0.62 + (walking ? Math.sin(v.walkPhase) * 0.15 : 0);
+        const upA = -Math.PI * 0.62;
+        const slamA = Math.PI * 0.85;
+        let armA = restA + (upA - restA) * v.handRaise;
+        if (v.recoil > 0) armA = slamA + (restA - slamA) * (1 - v.recoil);
+        const armL = VADER_H * 0.3;
+        ctx.save();
+        ctx.translate(shX, shY);
+        ctx.rotate(armA);
+        ctx.fillStyle = '#0b0b0f';
+        ctx.strokeStyle = '#2a2a33';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.roundRect(0, -14, armL, 28, 14);
+        ctx.fill(); ctx.stroke();
+        // gloved fist
+        ctx.beginPath();
+        ctx.arc(armL, 0, 20, 0, Math.PI * 2);
+        ctx.fill(); ctx.stroke();
+        // charging orb in hand
+        if (v.handRaise > 0.02) {
+          const orbR = 10 + v.handRaise * 28 + Math.sin(t * 20) * 3;
+          const og = ctx.createRadialGradient(armL, 0, 0, armL, 0, orbR);
+          og.addColorStop(0, 'rgba(255,220,220,1)');
+          og.addColorStop(0.4, 'rgba(255,40,40,0.9)');
+          og.addColorStop(1, 'rgba(255,40,40,0)');
+          ctx.fillStyle = og;
+          ctx.beginPath();
+          ctx.arc(armL, 0, orbR, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
         ctx.restore();
       } else {
         ctx.fillStyle = '#111';
@@ -360,18 +454,6 @@ export const StarWarsShooter = ({
 
       // Hand raise orb + telegraph line
       if (v.handRaise > 0.02) {
-        const orbX = vaderScreenX + VADER_W * 0.08;
-        const orbY = vaderScreenY + VADER_H * 0.28 - v.handRaise * 40;
-        const orbR = 10 + v.handRaise * 28 + Math.sin(t * 20) * 3;
-        const og = ctx.createRadialGradient(orbX, orbY, 0, orbX, orbY, orbR);
-        og.addColorStop(0, 'rgba(255,220,220,1)');
-        og.addColorStop(0.4, 'rgba(255,40,40,0.9)');
-        og.addColorStop(1, 'rgba(255,40,40,0)');
-        ctx.fillStyle = og;
-        ctx.beginPath();
-        ctx.arc(orbX, orbY, orbR, 0, Math.PI * 2);
-        ctx.fill();
-
         ctx.save();
         ctx.globalAlpha = 0.3 + Math.sin(t * 18) * 0.2;
         ctx.fillStyle = '#ff2222';
@@ -379,17 +461,17 @@ export const StarWarsShooter = ({
         ctx.restore();
       }
 
-      // Shockwaves drawn as curling ocean waves (moving left, crest at front)
+      // Shockwaves drawn as curling red waves (moving left, crest at front)
       for (const sw of s.shockwaves) {
         const x0 = sw.x, x1 = sw.x + sw.w, base = sw.y + sw.h, top = sw.y;
         const bob = Math.sin(t * 10 + sw.x * 0.03) * 3;
         ctx.save();
-        ctx.shadowColor = 'rgba(80,180,255,0.8)';
+        ctx.shadowColor = 'rgba(255,50,50,0.9)';
         ctx.shadowBlur = 14;
         const wg = ctx.createLinearGradient(0, top, 0, base);
-        wg.addColorStop(0, '#7fe0ff');
-        wg.addColorStop(0.5, '#1e88d6');
-        wg.addColorStop(1, '#0a3d7a');
+        wg.addColorStop(0, '#ffb3a3');
+        wg.addColorStop(0.5, '#e01b1b');
+        wg.addColorStop(1, '#5a0000');
         ctx.fillStyle = wg;
         ctx.beginPath();
         ctx.moveTo(x1 + 30, base);
@@ -401,12 +483,12 @@ export const StarWarsShooter = ({
         ctx.fill();
         // Inner curl (tube)
         ctx.shadowBlur = 0;
-        ctx.fillStyle = 'rgba(5,30,70,0.7)';
+        ctx.fillStyle = 'rgba(60,0,0,0.75)';
         ctx.beginPath();
         ctx.ellipse(x0 + sw.w * 0.24, top + sw.h * 0.5, sw.w * 0.08, sw.h * 0.16, 0, 0, Math.PI * 2);
         ctx.fill();
         // Foam on crest
-        ctx.fillStyle = 'rgba(255,255,255,0.95)';
+        ctx.fillStyle = 'rgba(255,230,225,0.95)';
         for (let i = 0; i < 7; i++) {
           const fx = x0 + sw.w * (0.02 + i * 0.07) + Math.sin(t * 14 + i) * 2;
           const fy = top + bob + Math.abs(i - 2) * 3 - 2;
@@ -423,8 +505,48 @@ export const StarWarsShooter = ({
         }
         ctx.globalAlpha = 1;
         // Foamy wake along the ground
-        ctx.fillStyle = 'rgba(200,240,255,0.6)';
+        ctx.fillStyle = 'rgba(255,120,110,0.6)';
         ctx.fillRect(x0, base - 3, sw.w + 50, 3);
+        ctx.restore();
+      }
+
+      // Stormtroopers
+      for (const tr of s.troopers) {
+        ctx.save();
+        const bx = tr.x, by = GROUND_Y;
+        const swing = Math.sin(tr.phase) * 0.5;
+        const bob = -Math.abs(Math.sin(tr.phase)) * 3;
+        if (tr.hitFlash > 0) ctx.globalAlpha = 0.5;
+        ctx.translate(bx + TROOPER_W / 2, by + bob);
+        ctx.scale(tr.dir, 1);
+        ctx.fillStyle = '#f2f2f2'; ctx.strokeStyle = '#111'; ctx.lineWidth = 2;
+        // legs
+        for (const sgn of [1, -1]) {
+          ctx.save(); ctx.translate(sgn * 6, -30); ctx.rotate(swing * sgn);
+          ctx.beginPath(); ctx.roundRect(-5, 0, 10, 30, 4); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = '#222'; ctx.fillRect(-5, 26, 12, 4); ctx.fillStyle = '#f2f2f2';
+          ctx.restore();
+        }
+        // torso
+        ctx.beginPath(); ctx.roundRect(-14, -58, 28, 30, 6); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#222'; ctx.fillRect(-14, -34, 28, 4);
+        // blaster arm
+        ctx.fillStyle = '#f2f2f2';
+        ctx.beginPath(); ctx.roundRect(4, -52, 20, 8, 3); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#1a1a1a'; ctx.fillRect(18, -54, 16, 6);
+        // helmet
+        ctx.fillStyle = '#f7f7f7';
+        ctx.beginPath(); ctx.arc(0, -68, 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#111';
+        ctx.beginPath(); ctx.ellipse(5, -70, 5, 3, -0.2, 0, Math.PI * 2); ctx.fill();
+        ctx.fillRect(2, -62, 9, 2);
+        ctx.restore();
+      }
+      for (const eb of s.enemyBolts) {
+        ctx.save();
+        ctx.shadowColor = '#ff3030'; ctx.shadowBlur = 12;
+        ctx.fillStyle = '#ff4a4a'; ctx.fillRect(eb.x - 10, eb.y - 2, 20, 4);
+        ctx.fillStyle = '#fff'; ctx.fillRect(eb.x - 4, eb.y - 1, 8, 2);
         ctx.restore();
       }
 
@@ -540,7 +662,7 @@ export const StarWarsShooter = ({
             {!isGameOver && !isVictory && (
               <>
                 <h1 className="text-4xl sm:text-5xl font-bold text-white tracking-wide">VADER DUEL</h1>
-                <p className="text-base sm:text-lg text-white/80">Blast him. Jump the shockwave.</p>
+                <p className="text-base sm:text-lg text-white/80">Blast Vader and his stormtroopers. Jump the red wave.</p>
                 {isTouch ? (
                   <div className="text-left text-white/70 text-sm space-y-1">
                     <p>◀ ▶ D-pad to move</p>
