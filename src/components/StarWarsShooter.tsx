@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { Character } from '@/hooks/useCharacters';
 import { TouchGamepad, TouchState } from '@/components/TouchGamepad';
-import vaderSprite from '@/assets/boss-vader.png';
+import {
+  drawMetalMan, drawMechArm, drawPauldron, drawFireOrb, drawFireWave, drawFootKnight, drawHorseKnight, drawArrow, legDrop,
+} from '@/components/metalDraw';
 
 interface StarWarsShooterProps {
   selectedCharacter: Character;
@@ -23,16 +25,178 @@ const BOLT_SPEED = 780;
 const BOLT_COOLDOWN = 0.22;
 const VADER_W = 340;
 const VADER_H = 460;
-const VADER_MAX_HP = 20;
+/** Jack, Nov 29 2026: 300 health; every bolt does PLAYER_BOLT_DMG, so 15 hits. */
+const VADER_MAX_HP = 300;
 const SHOCKWAVE_H = 50;
 const SHOCKWAVE_SPEED = 300;
 const ATTACK_INTERVAL = 2.4;
 const WINDUP_TIME = 0.85;
 
 interface Bolt { x: number; y: number; vx: number; alive: boolean }
-interface Trooper { x: number; hp: number; shootTimer: number; phase: number; dir: number; hitFlash: number }
-interface EnemyBolt { x: number; y: number; vx: number; alive: boolean }
-interface Shockwave { x: number; y: number; w: number; h: number; hitCooldown: number }
+/**
+ * Knights. The Metal Mechanic stomps, the ceiling opens and they drop in.
+ * Numbers are Jack's (Nov 28 2026), all in one table so they are easy to
+ * tune: Ferdi (the player) has PLAYER_MAX_HP and every player bolt does
+ * PLAYER_BOLT_DMG.
+ */
+type TrooperKind = 'bow' | 'sword' | 'horse';
+const TROOPER_SPEC: Record<TrooperKind, {
+  hp: number; shield: number; speed: number; fastSpeed: number; range: number;
+  fireEvery: number; damage: number; w: number; h: number; score: number;
+}> = {
+  // Bowman: walks in until in range, stops and looses arrows
+  bow: { hp: 50, shield: 0, speed: 90, fastSpeed: 90, range: 280, fireEvery: 1.7, damage: 10, w: 40, h: 74, score: 25 },
+  // Sword and shield: creeps in behind the shield and slashes up close; charges once the shield is gone
+  sword: { hp: 75, shield: 50, speed: 42, fastSpeed: 185, range: 52, fireEvery: 1.3, damage: 30, w: 46, h: 76, score: 50 },
+  // Horse knight: rides you down and runs you through with a lance
+  horse: { hp: 150, shield: 0, speed: 130, fastSpeed: 130, range: 62, fireEvery: 1.6, damage: 20, w: 92, h: 104, score: 80 },
+};
+const PLAYER_MAX_HP = 100;
+const PLAYER_BOLT_DMG = 20;
+/**
+ * His wave of fire burns his own knights too (Jack, Nov 29 2026). Every knight
+ * it rolls over catches fire and takes BURN_DMG over BURN_TIME seconds, to the
+ * knight himself: it goes round a shield (the shield takes WAVE_SHIELD_DMG),
+ * and on a horse it is the rider who burns.
+ */
+const BURN_DMG = 5;
+const BURN_TIME = 2;
+const WAVE_SHIELD_DMG = 10;
+/** After knights land he waits this long before his next fire attack. */
+const LANDING_GRACE = 2;
+const SHOCKWAVE_DMG = 34;
+const SHIELD_BREAK_HEAL = 25;
+const CEILING_Y = 34;
+/** Where the ceiling hatches are, as x of their centre. */
+const HATCHES = [150, 290, 430, 560];
+/** The waves, in order; after the last one it keeps sending the last two mixed. */
+const WAVES: TrooperKind[][] = [
+  ['bow', 'bow'],
+  ['bow', 'sword'],
+  ['sword', 'horse'],
+  ['bow', 'sword', 'horse'],
+];
+
+interface Trooper {
+  kind: TrooperKind;
+  x: number; y: number; vy: number;
+  hp: number; maxHp: number; shield: number;
+  /** drop: falling from the hatch. land: crouched, not fighting yet. active: fighting. */
+  state: 'drop' | 'land' | 'active';
+  landT: number;
+  shootTimer: number; phase: number; dir: number; hitFlash: number;
+  /** Sword slash or lance thrust: wind-up and swing, 0..1. */
+  strike: number; struck: boolean;
+  shieldFlash: number;
+  /** Seconds of burning left. */
+  burn: number;
+}
+interface EnemyBolt { x: number; y: number; vx: number; alive: boolean; dmg: number }
+interface Shockwave { x: number; y: number; w: number; h: number; hitCooldown: number; age: number; seed: number; burned: Trooper[] }
+
+/** One spark, puff, foam fleck or ember. Everything that flies and fades. */
+interface Particle {
+  x: number; y: number; vx: number; vy: number;
+  life: number; max: number; size: number;
+  /** Gravity in px/s^2 (negative floats up). */
+  g: number;
+  /** Air drag per second, 0 keeps all speed. */
+  drag: number;
+  color: string;
+  /** Drawn with additive blending, so overlapping sparks bloom. */
+  glow: boolean;
+  /** Grows as it fades (dust, mist) instead of shrinking (sparks). */
+  grow?: boolean;
+  /** Pulled toward a point each frame (embers into his palm). */
+  pull?: { x: number; y: number; k: number };
+}
+
+const makePlayer = () => ({
+  x: 120, y: GROUND_Y - PLAYER_H, vx: 0, vy: 0, onGround: true, dir: 1, invuln: 0, boltCooldown: 0,
+  /** Stride clock; advances with distance walked, not time, so feet never skate. */
+  walkPhase: 0,
+  /** 0..1 squash from a landing, eased out. */
+  land: 0,
+  /** Muzzle flash timer. */
+  muzzle: 0,
+  /** Gun kick, eased out. */
+  kick: 0,
+  dustTimer: 0,
+  /** Ferdi's health. */
+  hp: PLAYER_MAX_HP,
+  /** Guard broken by a sword knight: knocked back, cannot shoot. */
+  stun: 0,
+  /** Green flash after a heal. */
+  healFlash: 0,
+});
+
+const makeVader = () => ({
+  hp: VADER_MAX_HP, attackTimer: 1.5, windup: 0, handRaise: 0, hitFlash: 0, recoil: 0, offset: 0, walkDir: -1, walkPhase: 0,
+  /** Where the glove is on screen, written by the renderer, read by the embers. */
+  handX: 0, handY: 0,
+  /** Stomp that calls the knights in: counts down from STOMP_TIME. */
+  stomp: 0,
+});
+const STOMP_TIME = 1.1;
+/** The Metal Mechanic is drawn at full size in metalDraw.ts and shrunk to fit here. */
+const BOSS_SCALE = 0.8;
+/** Seconds between reinforcement drops. */
+const WAVE_EVERY = 13;
+
+/**
+ * Phase 2, Kai's design (Dec 20 2026), retuned with Jack (Dec 22): beaten,
+ * the Metal Mechanic throws you into his furnace. Inside, he is a two-stack
+ * steam boiler with two levels of his own (level 2 from half health). The
+ * floor is the fire itself and burns you, so you live on metal platforms
+ * bolted to the wall. The firebox door puffs one smoke cloud at a time, aimed
+ * once at where you were. Coal drops down the chute in big lumps you can
+ * stand on, glows, and bursts into eight shards that fly dead straight.
+ * Every furnace attack waits at least ATTACK_GAP after the last one. Blaster
+ * bolts do FURNACE_BOLT_DMG to the firebox door.
+ */
+const BOILER_MAX_HP = 200;
+const FURNACE_BOLT_DMG = 5;
+const FURNACE_INTRO = 2.4;
+const LEVEL2_BANNER = 1.8;
+const BOILER_LEFT = 660;
+/** Where the firebox door is, the only place a bolt hurts him. */
+const DOOR = { x: 706, y: 345, r: 50 };
+const SMOKE_SPEED = 250;
+const SMOKE_R = 24;
+const SMOKE_DMG = 15;
+/** Seconds between smoke clouds and coal drops, per furnace level. */
+const SMOKE_EVERY = [2.6, 1.7];
+const COAL_EVERY = [3.8, 2.6];
+/** No furnace attack fires sooner than this after the previous one. */
+const ATTACK_GAP = 0.6;
+const COAL_R = 24;
+const COAL_FUSE = 2.2;
+const COAL_DMG = 15;
+const SHARD_DMG = 10;
+const SHARD_SPEED = 300;
+const FIRE_DMG = 10;
+interface Platform { x: number; w: number; y: number }
+/** Bolted to the wall, they do not move. Tops between 330 and 400 line a shot up with the door. */
+const makePlatforms = (): Platform[] => [
+  { x: 30, w: 135, y: 400 },
+  { x: 215, w: 115, y: 335 },
+  { x: 385, w: 110, y: 395 },
+  { x: 525, w: 120, y: 360 },
+  { x: 105, w: 100, y: 245 },
+  { x: 330, w: 105, y: 225 },
+];
+interface Smoke { x: number; y: number; vx: number; vy: number; age: number; alive: boolean; seed: number }
+interface Coal { x: number; y: number; vy: number; fuse: number; landed: boolean; alive: boolean; on: Platform | null; pad: Platform; spin: number }
+interface Shard { x: number; y: number; vx: number; vy: number; a: number; alive: boolean }
+const makeBoiler = () => ({ hp: BOILER_MAX_HP, level: 1 as 1 | 2, banner: 0, smokeTimer: 2.2, coalTimer: 3.2, lock: 0, hitFlash: 0, puff: 0, door: 0 });
+
+const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
+const easeOut = (x: number) => 1 - (1 - x) * (1 - x);
+const easeInOut = (x: number) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2);
+
+/** Cheap deterministic wobble for the wave's surface. */
+const ripple = (u: number, t: number, seed: number) =>
+  Math.sin(u * 17 - t * 11 + seed) * 0.5 + Math.sin(u * 31 + t * 7 + seed * 2.3) * 0.3 + Math.sin(u * 53 - t * 19) * 0.2;
 
 export const StarWarsShooter = ({
   selectedCharacter,
@@ -46,21 +210,38 @@ export const StarWarsShooter = ({
   const [isGameOver, setIsGameOver] = useState(false);
   const [isVictory, setIsVictory] = useState(false);
   const [score, setScore] = useState(0);
-  const [lives, setLives] = useState(3);
   const [vaderHp, setVaderHp] = useState(VADER_MAX_HP);
   const [isTouch, setIsTouch] = useState(false);
 
   // Mutable game state in a ref so the loop can mutate without React re-renders.
   const stateRef = useRef({
-    player: { x: 120, y: GROUND_Y - PLAYER_H, vx: 0, vy: 0, onGround: true, dir: 1, invuln: 0, boltCooldown: 0 },
+    player: makePlayer(),
     bolts: [] as Bolt[],
+    particles: [] as Particle[],
+    shake: 0,
     shockwaves: [] as Shockwave[],
     troopers: [] as Trooper[],
     enemyBolts: [] as EnemyBolt[],
-    trooperTimer: 4,
-    vader: { hp: VADER_MAX_HP, attackTimer: 1.5, windup: 0, handRaise: 0, hitFlash: 0, recoil: 0, offset: 0, walkDir: -1, walkPhase: 0 },
+    trooperTimer: WAVE_EVERY,
+    wave: 0,
+    /** How open each ceiling hatch is, 0..1, and how long it stays open. */
+    hatchOpen: HATCHES.map(() => 0),
+    hatchHold: HATCHES.map(() => 0),
+    /** Kinds waiting to drop when the stomp lands. */
+    pendingWave: [] as TrooperKind[],
+    vader: makeVader(),
+    /** 1: the arena, 2: inside the furnace. */
+    phase: 1 as 1 | 2,
+    /** Seconds left of the throw into the furnace. */
+    intro: 0,
+    boiler: makeBoiler(),
+    platforms: makePlatforms(),
+    smokes: [] as Smoke[],
+    coals: [] as Coal[],
+    shards: [] as Shard[],
+    /** The platform Ferdi is standing on, if any. */
+    standing: null as Platform | null,
     score: 0,
-    lives: 3,
     gameOver: false,
     victory: false,
     starField: Array.from({ length: 90 }, () => ({
@@ -72,7 +253,6 @@ export const StarWarsShooter = ({
     keys: {} as Record<string, boolean>,
     touch: { left: false, right: false, jump: false, shoot: false } as TouchState,
     playerImg: null as HTMLImageElement | null,
-    vaderImg: null as HTMLImageElement | null,
     running: false,
     rafId: 0 as number,
     lastT: 0,
@@ -104,11 +284,10 @@ export const StarWarsShooter = ({
         img.onerror = rej;
         img.src = src;
       });
-    Promise.all([load(selectedCharacter.image_url), load(vaderSprite)])
-      .then(([p, v]) => {
+    load(selectedCharacter.image_url)
+      .then((p) => {
         if (cancelled) return;
         stateRef.current.playerImg = p;
-        stateRef.current.vaderImg = v;
         setIsReady(true);
       })
       .catch(() => setIsReady(true));
@@ -136,19 +315,31 @@ export const StarWarsShooter = ({
 
   const resetGame = useCallback(() => {
     const s = stateRef.current;
-    s.player = { x: 120, y: GROUND_Y - PLAYER_H, vx: 0, vy: 0, onGround: true, dir: 1, invuln: 0, boltCooldown: 0 };
+    s.player = makePlayer();
     s.bolts = [];
+    s.particles = [];
+    s.shake = 0;
     s.shockwaves = [];
     s.troopers = [];
     s.enemyBolts = [];
-    s.trooperTimer = 4;
-    s.vader = { hp: VADER_MAX_HP, attackTimer: 1.5, windup: 0, handRaise: 0, hitFlash: 0, recoil: 0, offset: 0, walkDir: -1, walkPhase: 0 };
+    s.trooperTimer = WAVE_EVERY;
+    s.wave = 0;
+    s.hatchOpen = HATCHES.map(() => 0);
+    s.hatchHold = HATCHES.map(() => 0);
+    s.pendingWave = [];
+    s.vader = makeVader();
+    s.phase = 1;
+    s.intro = 0;
+    s.boiler = makeBoiler();
+    s.platforms = makePlatforms();
+    s.smokes = [];
+    s.coals = [];
+    s.shards = [];
+    s.standing = null;
     s.score = 0;
-    s.lives = 3;
     s.gameOver = false;
     s.victory = false;
     setScore(0);
-    setLives(3);
     setVaderHp(VADER_MAX_HP);
     setIsGameOver(false);
     setIsVictory(false);
@@ -169,7 +360,378 @@ export const StarWarsShooter = ({
     const vaderBaseX = CANVAS_W - VADER_W * 0.5; // half sticks out
     const vaderScreenY = GROUND_Y - VADER_H + 40; // small ground overlap
     const vaderHitRight = CANVAS_W;
-    const TROOPER_W = 40, TROOPER_H = 74;
+    /** Every way Ferdi gets hurt goes through here. */
+    const hurt = (n: number, invuln: number) => {
+      const pl = s.player;
+      if (pl.invuln > 0 || s.gameOver) return false;
+      pl.hp = Math.max(0, pl.hp - n);
+      pl.invuln = invuln;
+      if (pl.hp <= 0 && !s.gameOver) { s.gameOver = true; s.running = false; setIsGameOver(true); }
+      return true;
+    };
+
+    const emit = (pt: Partial<Particle> & { x: number; y: number }) => {
+      if (s.particles.length > 700) return;
+      const q = { vx: 0, vy: 0, life: 0.5, size: 3, g: 0, drag: 0, color: '#fff', glow: false, ...pt } as Particle;
+      q.max = q.life;
+      s.particles.push(q);
+    };
+    const sparks = (x: number, y: number, dirX: number, color: string, n: number) => {
+      for (let i = 0; i < n; i++) {
+        const a = Math.atan2(0, dirX) + Math.PI + (Math.random() - 0.5) * 2.2;
+        const sp = 120 + Math.random() * 320;
+        emit({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60, life: 0.18 + Math.random() * 0.25,
+          size: 1.5 + Math.random() * 2, g: 900, drag: 2, color, glow: true });
+      }
+      emit({ x, y, life: 0.08, size: 5, color: '#ffffff', glow: true, grow: true });
+    };
+    const dust = (x: number, y: number, n: number, spread: number, up: number) => {
+      for (let i = 0; i < n; i++) {
+        emit({ x: x + (Math.random() - 0.5) * spread, y: y - Math.random() * 3,
+          vx: (Math.random() - 0.5) * 90, vy: -Math.random() * up,
+          life: 0.35 + Math.random() * 0.35, size: 2 + Math.random() * 2.5, g: -20, drag: 3,
+          color: 'rgba(150,120,130,0.4)', glow: false, grow: true });
+      }
+    };
+
+    // ---- Phase 2: inside the furnace ----
+    const intoFurnace = () => {
+      if (s.phase === 2) return;
+      s.phase = 2;
+      s.intro = FURNACE_INTRO;
+      s.troopers = []; s.enemyBolts = []; s.shockwaves = []; s.pendingWave = [];
+      s.hatchOpen = HATCHES.map(() => 0); s.hatchHold = HATCHES.map(() => 0);
+      s.boiler = makeBoiler();
+      s.platforms = makePlatforms();
+      s.smokes = []; s.coals = []; s.shards = [];
+      s.standing = null;
+      s.bolts = [];
+      // thrown in from the left, landing on the grate
+      const pl = s.player;
+      pl.x = 60; pl.y = 120; pl.vx = 160; pl.vy = -200; pl.onGround = false; pl.invuln = FURNACE_INTRO + 0.6;
+      // a little health back for the second round
+      pl.hp = Math.min(PLAYER_MAX_HP, pl.hp + 30);
+      s.shake = 0.6;
+      s.score += 100; setScore(s.score);
+      setVaderHp(BOILER_MAX_HP);
+    };
+    const hitBoiler = () => {
+      const bo = s.boiler;
+      bo.hp -= FURNACE_BOLT_DMG;
+      bo.hitFlash = 0.25;
+      if (bo.level === 1 && bo.hp <= BOILER_MAX_HP / 2 && bo.hp > 0) {
+        // Furnace level 2: the stacks roar, the eyes go red, everything comes faster.
+        bo.level = 2; bo.banner = LEVEL2_BANNER;
+        bo.smokeTimer = 1.2; bo.coalTimer = 1.6; bo.lock = 1.2;
+        s.smokes = [];
+        s.shake = Math.max(s.shake, 0.45);
+        for (let i = 0; i < 40; i++) {
+          const a = -Math.PI / 2 + (Math.random() - 0.5) * 0.8, sp = 200 + Math.random() * 300;
+          emit({ x: [748, 838][i % 2], y: 66, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.7 + Math.random() * 0.5,
+            size: 3 + Math.random() * 3, g: 300, drag: 0.8, color: Math.random() < 0.5 ? '#ffb347' : '#ff4a1a', glow: true });
+        }
+      }
+      s.score += 10; setScore(s.score);
+      setVaderHp(Math.max(0, bo.hp));
+      if (bo.hp <= 0 && !s.victory) {
+        // the boiler blows: a burst of fire and iron
+        for (let i = 0; i < 80; i++) {
+          const a = Math.random() * Math.PI * 2, sp = 150 + Math.random() * 520;
+          emit({ x: DOOR.x, y: DOOR.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 120, life: 0.6 + Math.random() * 0.8,
+            size: 2 + Math.random() * 4, g: 700, drag: 0.6, color: Math.random() < 0.5 ? '#ffb347' : '#ff5a1f', glow: true });
+        }
+        s.shake = 0.8;
+        s.score += 250; setScore(s.score);
+        s.victory = true;
+        // let the explosion play for a moment before the menu
+        window.setTimeout(() => { s.running = false; setIsVictory(true); }, 900);
+      }
+    };
+    const furnaceUpdate = (dt: number, t: number) => {
+      const p = s.player;
+      const bo = s.boiler;
+      if (bo.hitFlash > 0) bo.hitFlash -= dt;
+      bo.puff = Math.max(0, bo.puff - dt * 2);
+      bo.door = Math.max(0, bo.door - dt * 1.5);
+      // bolts into the firebox door
+      for (const b of s.bolts) {
+        if (!b.alive || s.victory) continue;
+        if (Math.hypot(b.x - DOOR.x, b.y - DOOR.y) < DOOR.r) {
+          b.alive = false;
+          sparks(b.x, b.y, b.vx, '#ffd27a', 14);
+          s.shake = Math.max(s.shake, 0.1);
+          hitBoiler();
+        } else if (b.x > BOILER_LEFT + 10) {
+          // anywhere else on the boiler just clangs off the iron
+          b.alive = false;
+          sparks(b.x, b.y, b.vx, '#c9c9d4', 6);
+        }
+      }
+      s.bolts = s.bolts.filter(b => b.alive);
+      if (s.intro > 0 || s.victory) return;
+      const lv = bo.level - 1;
+      if (bo.banner > 0) bo.banner -= dt;
+      // One attack at a time: nothing fires within ATTACK_GAP of the last shot.
+      bo.lock = Math.max(0, bo.lock - dt);
+      bo.smokeTimer -= dt;
+      bo.coalTimer -= dt;
+      if (bo.smokeTimer <= 0 && bo.lock <= 0) {
+        // One smoke cloud, aimed once at where Ferdi is, then straight on.
+        bo.smokeTimer = SMOKE_EVERY[lv];
+        bo.lock = ATTACK_GAP;
+        bo.door = 1;
+        bo.puff = 1;
+        const tx = p.x + PLAYER_W / 2, ty = p.y + PLAYER_H * 0.45;
+        const a = Math.atan2(ty - DOOR.y, tx - (DOOR.x - DOOR.r));
+        s.smokes.push({ x: DOOR.x - DOOR.r, y: DOOR.y, vx: Math.cos(a) * SMOKE_SPEED, vy: Math.sin(a) * SMOKE_SPEED, age: 0, alive: true, seed: Math.random() * 10 });
+      }
+      for (const sm of s.smokes) {
+        sm.age += dt;
+        sm.x += sm.vx * dt; sm.y += sm.vy * dt;
+        if (sm.x < -60 || sm.y < -60 || sm.y > CANVAS_H + 60) sm.alive = false;
+        const r = SMOKE_R * Math.min(1, 0.5 + sm.age * 2);
+        if (sm.alive && p.invuln <= 0 && sm.x + r > p.x && sm.x - r < p.x + PLAYER_W && sm.y + r > p.y && sm.y - r < p.y + PLAYER_H) {
+          if (hurt(SMOKE_DMG, 0.8)) { sm.alive = false; dust(sm.x, sm.y, 10, 30, 40); }
+        }
+        if (Math.random() < 0.3) emit({ x: sm.x + (Math.random() - 0.5) * 20, y: sm.y + (Math.random() - 0.5) * 20, vx: -sm.vx * 0.1, vy: -20,
+          life: 0.5, size: 5, g: -30, drag: 1, color: 'rgba(70,64,64,0.35)', glow: false, grow: true });
+      }
+      s.smokes = s.smokes.filter(sm => sm.alive);
+      // Coal down the chute: big lumps that land, glow, and burst into eight.
+      if (bo.coalTimer <= 0 && bo.lock <= 0) {
+        bo.coalTimer = COAL_EVERY[lv];
+        bo.lock = ATTACK_GAP;
+        // most coal falls near Ferdi, so standing still is not safe
+        const x = Math.max(40, Math.min(BOILER_LEFT - 40, p.x + PLAYER_W / 2 + (Math.random() - 0.5) * 300));
+        s.coals.push({ x, y: CEILING_Y - 20, vy: 60, fuse: COAL_FUSE, landed: false, alive: true, on: null,
+          pad: { x: x - COAL_R, w: COAL_R * 2, y: 0 }, spin: Math.random() * 6 });
+      }
+      for (const c of s.coals) {
+        if (!c.landed) {
+          c.vy += GRAVITY * 0.6 * dt;
+          const before = c.y;
+          c.y += c.vy * dt;
+          for (const pf of s.platforms) {
+            if (c.x > pf.x && c.x < pf.x + pf.w && before + COAL_R <= pf.y && c.y + COAL_R >= pf.y - 2) { c.y = pf.y - COAL_R; c.landed = true; c.on = pf; }
+          }
+          // in the fire it sits half sunk, a stepping stone that will not last
+          if (!c.landed && c.y >= GROUND_Y - COAL_R * 0.7) { c.y = GROUND_Y - COAL_R * 0.7; c.landed = true; }
+          if (c.landed) { s.shake = Math.max(s.shake, 0.08); dust(c.x, c.y + COAL_R, 6, 24, 40); }
+          if (!c.landed && p.invuln <= 0 && Math.abs(c.x - (p.x + PLAYER_W / 2)) < PLAYER_W / 2 + COAL_R * 0.8 && c.y + COAL_R > p.y && c.y - COAL_R < p.y + PLAYER_H * 0.6) {
+            if (hurt(COAL_DMG, 0.8)) c.alive = false;
+          }
+        } else {
+          c.fuse -= dt;
+          if (c.fuse <= 0) {
+            c.alive = false;
+            if (s.standing === c.pad) { s.standing = null; p.onGround = false; }
+            for (let i = 0; i < 8; i++) {
+              const a = (i / 8) * Math.PI * 2;
+              s.shards.push({ x: c.x, y: c.y, vx: Math.cos(a) * SHARD_SPEED, vy: Math.sin(a) * SHARD_SPEED, a, alive: true });
+            }
+            for (let i = 0; i < 14; i++) emit({ x: c.x, y: c.y, vx: (Math.random() - 0.5) * 300, vy: -Math.random() * 300, life: 0.4,
+              size: 2 + Math.random() * 2, g: 600, drag: 1, color: '#ff7a1a', glow: true });
+            s.shake = Math.max(s.shake, 0.14);
+          }
+        }
+        c.pad.x = c.x - COAL_R * 0.9; c.pad.w = COAL_R * 1.8; c.pad.y = c.y - COAL_R * 0.8;
+      }
+      s.coals = s.coals.filter(c => c.alive);
+      for (const sh of s.shards) {
+        // dead straight, no gravity, until they leave the box
+        sh.x += sh.vx * dt; sh.y += sh.vy * dt;
+        if (sh.x < -20 || sh.x > BOILER_LEFT + 20 || sh.y < CEILING_Y - 10 || sh.y > GROUND_Y + 10) sh.alive = false;
+        if (sh.alive && p.invuln <= 0 && sh.x > p.x && sh.x < p.x + PLAYER_W && sh.y > p.y && sh.y < p.y + PLAYER_H) {
+          if (hurt(SHARD_DMG, 0.6)) { sh.alive = false; sparks(sh.x, sh.y, sh.vx, '#ff9a3a', 6); }
+        }
+        if (Math.random() < 0.4) emit({ x: sh.x, y: sh.y, life: 0.25, size: 1.6, g: -40, color: '#ff8a2a', glow: true });
+      }
+      s.shards = s.shards.filter(sh => sh.alive);
+      // the stacks breathe
+      if (Math.random() < dt * (bo.puff > 0 ? 30 : 6)) {
+        for (const sx of [748, 838]) emit({ x: sx + (Math.random() - 0.5) * 14, y: 70, vx: (Math.random() - 0.5) * 20, vy: -40 - Math.random() * 40,
+          life: 1.2, size: 7, g: -20, drag: 0.6, color: 'rgba(90,84,84,0.35)', glow: false, grow: true });
+      }
+      void t;
+    };
+    const drawFurnace = (t: number) => {
+      // brick walls lit from below by the fire
+      const bg = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
+      bg.addColorStop(0, '#1a0703'); bg.addColorStop(0.6, '#4a1405'); bg.addColorStop(1, '#a8360a');
+      ctx.fillStyle = bg; ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 2;
+      for (let y = 0, row = 0; y < GROUND_Y; y += 28, row++) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(CANVAS_W, y); ctx.stroke();
+        for (let x = (row % 2) * 30; x < CANVAS_W; x += 60) { ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 28); ctx.stroke(); }
+      }
+      // heat shimmer glow over the grate
+      const hg = ctx.createLinearGradient(0, GROUND_Y - 160, 0, GROUND_Y);
+      hg.addColorStop(0, 'rgba(255,120,30,0)'); hg.addColorStop(1, `rgba(255,140,40,${0.35 + Math.sin(t * 4) * 0.08})`);
+      ctx.fillStyle = hg; ctx.fillRect(0, GROUND_Y - 160, CANVAS_W, 160);
+      // the coal chute in the ceiling
+      ctx.fillStyle = '#120604'; ctx.fillRect(0, 0, BOILER_LEFT, CEILING_Y);
+      ctx.fillStyle = 'rgba(255,120,40,0.4)'; ctx.fillRect(0, CEILING_Y - 2, BOILER_LEFT, 2);
+      // the floor is the fire itself: a bed of white-hot embers
+      const bed = ctx.createLinearGradient(0, GROUND_Y - 10, 0, CANVAS_H);
+      bed.addColorStop(0, '#ffcf5a'); bed.addColorStop(0.35, '#ff6a1a'); bed.addColorStop(1, '#7a1404');
+      ctx.fillStyle = bed; ctx.fillRect(0, GROUND_Y - 6, CANVAS_W, CANVAS_H - GROUND_Y + 6);
+      for (let x = 0; x < CANVAS_W; x += 26) {
+        const f = 0.5 + 0.5 * Math.sin(t * 6 + x * 0.21);
+        ctx.fillStyle = `rgba(60,12,4,${0.35 + 0.25 * f})`;
+        ctx.beginPath(); ctx.ellipse(x + 13, GROUND_Y + 22 + (x % 3) * 9, 12, 6, 0, 0, Math.PI * 2); ctx.fill();
+      }
+      // the metal platforms, bolted into the brick on iron brackets
+      for (const pf of s.platforms) {
+        // brackets: a diagonal strut from each end down to a wall plate
+        for (const bx of [pf.x + 16, pf.x + pf.w - 16]) {
+          ctx.strokeStyle = '#2a262c'; ctx.lineWidth = 6;
+          ctx.beginPath(); ctx.moveTo(bx, pf.y + 14); ctx.lineTo(bx, pf.y + 52); ctx.stroke();
+          ctx.lineWidth = 4;
+          ctx.beginPath(); ctx.moveTo(bx + (bx < pf.x + pf.w / 2 ? 22 : -22), pf.y + 14); ctx.lineTo(bx, pf.y + 44); ctx.stroke();
+          ctx.fillStyle = '#3a363c'; ctx.fillRect(bx - 8, pf.y + 44, 16, 14);
+          ctx.fillStyle = '#b8b4c0';
+          ctx.beginPath(); ctx.arc(bx - 3, pf.y + 48, 2.2, 0, Math.PI * 2); ctx.arc(bx + 3, pf.y + 54, 2.2, 0, Math.PI * 2); ctx.fill();
+        }
+        const under = ctx.createLinearGradient(0, pf.y, 0, pf.y + 16);
+        under.addColorStop(0, '#6d6a72'); under.addColorStop(1, '#c0501a');
+        ctx.fillStyle = under; ctx.fillRect(pf.x, pf.y, pf.w, 16);
+        ctx.fillStyle = '#9a97a2'; ctx.fillRect(pf.x, pf.y, pf.w, 4);
+        ctx.strokeStyle = '#1a181c'; ctx.lineWidth = 2; ctx.strokeRect(pf.x, pf.y, pf.w, 16);
+        // big nail heads, hammered through
+        for (let x = pf.x + 9; x < pf.x + pf.w - 4; x += 20) {
+          ctx.fillStyle = '#2a262c'; ctx.beginPath(); ctx.arc(x, pf.y + 9, 3.4, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#d4d0dc'; ctx.beginPath(); ctx.arc(x - 1, pf.y + 8, 1.4, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      // The boiler: the Mechanic's furnace body, two stacks, the firebox door.
+      const bo = s.boiler;
+      ctx.save();
+      if (bo.hitFlash > 0) ctx.globalAlpha = 0.6 + Math.sin(t * 40) * 0.4;
+      const body = ctx.createLinearGradient(BOILER_LEFT, 0, CANVAS_W, 0);
+      body.addColorStop(0, '#3a3840'); body.addColorStop(0.4, '#6a6772'); body.addColorStop(1, '#2a282e');
+      ctx.fillStyle = body;
+      ctx.beginPath();
+      ctx.moveTo(BOILER_LEFT, GROUND_Y); ctx.lineTo(BOILER_LEFT, 170);
+      ctx.quadraticCurveTo(BOILER_LEFT, 120, BOILER_LEFT + 60, 120); ctx.lineTo(CANVAS_W, 120); ctx.lineTo(CANVAS_W, GROUND_Y); ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#1a181c'; ctx.lineWidth = 3; ctx.stroke();
+      // bands and rivets
+      for (const by of [170, 250, 420]) {
+        ctx.fillStyle = '#2a282e'; ctx.fillRect(BOILER_LEFT, by, CANVAS_W - BOILER_LEFT, 8);
+        ctx.fillStyle = '#9a97a2';
+        for (let x = BOILER_LEFT + 10; x < CANVAS_W; x += 22) { ctx.beginPath(); ctx.arc(x, by + 4, 2.2, 0, Math.PI * 2); ctx.fill(); }
+      }
+      // the two stacks
+      for (const sx of [748, 838]) {
+        ctx.fillStyle = '#2f2d33'; ctx.fillRect(sx - 18, 70, 36, 56);
+        ctx.fillStyle = '#4a4752'; ctx.fillRect(sx - 24, 62, 48, 12);
+      }
+      // eyes on the boiler, glaring like the Mechanic's
+      const glare = bo.hitFlash > 0 ? '#ffffff' : bo.level === 2 ? '#ff3a1a' : '#ffb347';
+      ctx.fillStyle = glare;
+      ctx.beginPath(); ctx.ellipse(730, 205, 18, 9, -0.2, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(800, 205, 18, 9, 0.2, 0, Math.PI * 2); ctx.fill();
+      // the firebox door, opening as it puffs; the fire inside is the target
+      const open = easeOut(bo.door);
+      const fireG = ctx.createRadialGradient(DOOR.x, DOOR.y, 4, DOOR.x, DOOR.y, DOOR.r);
+      fireG.addColorStop(0, '#fff1b0'); fireG.addColorStop(0.5, '#ff8a1a'); fireG.addColorStop(1, '#8a1a04');
+      ctx.fillStyle = fireG;
+      ctx.beginPath(); ctx.arc(DOOR.x, DOOR.y, DOOR.r, 0, Math.PI * 2); ctx.fill();
+      ctx.save();
+      ctx.translate(DOOR.x + DOOR.r, DOOR.y);
+      ctx.scale(1 - open * 0.75, 1);
+      ctx.fillStyle = '#4a4650';
+      ctx.beginPath(); ctx.arc(-DOOR.r, 0, DOOR.r - 4, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#1a181c'; ctx.lineWidth = 3; ctx.stroke();
+      ctx.fillStyle = 'rgba(255,140,40,0.85)';
+      for (let i = -2; i <= 2; i++) ctx.fillRect(-DOOR.r - 22, i * 9 - 2, 44, 4);
+      ctx.restore();
+      ctx.strokeStyle = '#1a181c'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(DOOR.x, DOOR.y, DOOR.r, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    };
+    const drawFurnaceHazards = (t: number) => {
+      // coal: big black lumps you can stand on, glowing hotter as the fuse runs out
+      for (const c of s.coals) {
+        const k = c.landed ? 1 - c.fuse / COAL_FUSE : 0;
+        const hot = k * k;
+        ctx.save();
+        ctx.translate(c.x, c.y);
+        if (c.landed && k > 0.6) ctx.translate((Math.random() - 0.5) * 6 * (k - 0.6), 0);
+        ctx.fillStyle = '#161210';
+        ctx.beginPath();
+        for (let i = 0; i < 9; i++) {
+          const a = (i / 9) * Math.PI * 2 + c.spin, r = COAL_R * (0.86 + ((i * 37) % 7) / 30);
+          if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r * 0.85); else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r * 0.85);
+        }
+        ctx.closePath(); ctx.fill();
+        // a flat top to stand on, and the cracks that split it eight ways
+        ctx.fillStyle = '#2c2622'; ctx.fillRect(-COAL_R * 0.85, -COAL_R * 0.82, COAL_R * 1.7, 4);
+        ctx.strokeStyle = `rgba(255,${Math.round(110 + 120 * hot)},40,${0.15 + 0.85 * hot})`;
+        ctx.lineWidth = 1.5 + 2 * hot;
+        ctx.beginPath();
+        for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * COAL_R * 0.75, Math.sin(a) * COAL_R * 0.65); }
+        ctx.stroke();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = `rgba(255,${Math.round(90 + 120 * hot)},30,${0.15 + 0.6 * hot})`;
+        ctx.beginPath(); ctx.arc(0, 0, COAL_R * (0.4 + 0.5 * hot), 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+      // shards: burning splinters pointing the way they fly
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const sh of s.shards) {
+        ctx.save();
+        ctx.translate(sh.x, sh.y); ctx.rotate(sh.a);
+        ctx.fillStyle = 'rgba(255,90,20,0.55)';
+        ctx.beginPath(); ctx.moveTo(-22, 0); ctx.lineTo(0, -6); ctx.lineTo(10, 0); ctx.lineTo(0, 6); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#ffd27a';
+        ctx.beginPath(); ctx.moveTo(-10, 0); ctx.lineTo(0, -3); ctx.lineTo(8, 0); ctx.lineTo(0, 3); ctx.closePath(); ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+      // smoke clouds: lumpy grey puffs with a hot core
+      for (const sm of s.smokes) {
+        const r = SMOKE_R * Math.min(1, 0.5 + sm.age * 2);
+        ctx.save();
+        ctx.translate(sm.x, sm.y);
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2 + sm.seed + t * 1.5;
+          ctx.fillStyle = i % 2 ? 'rgba(95,88,90,0.92)' : 'rgba(70,64,66,0.92)';
+          ctx.beginPath(); ctx.arc(Math.cos(a) * r * 0.55, Math.sin(a) * r * 0.45, r * 0.62, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.fillStyle = 'rgba(255,120,40,0.35)';
+        ctx.beginPath(); ctx.arc(0, 0, r * 0.4, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+      // the floor's flames lick up in front of everything: it really burns
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let x = -10; x < BOILER_LEFT + 20; x += 18) {
+        const f = Math.sin(t * 9 + x * 0.37) * 0.5 + Math.sin(t * 13 + x * 0.11) * 0.5;
+        const h = 26 + f * 14 + (Math.sin(x * 1.7) + 1) * 6;
+        ctx.fillStyle = 'rgba(255,90,20,0.55)';
+        ctx.beginPath(); ctx.moveTo(x - 11, GROUND_Y + 4); ctx.quadraticCurveTo(x - 6, GROUND_Y - h * 0.5, x + Math.sin(t * 6 + x) * 4, GROUND_Y - h);
+        ctx.quadraticCurveTo(x + 6, GROUND_Y - h * 0.5, x + 11, GROUND_Y + 4); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = 'rgba(255,210,90,0.45)';
+        ctx.beginPath(); ctx.moveTo(x - 5, GROUND_Y + 4); ctx.quadraticCurveTo(x, GROUND_Y - h * 0.55, x + 5, GROUND_Y + 4); ctx.closePath(); ctx.fill();
+      }
+      ctx.restore();
+      // Furnace level 2
+      const bo = s.boiler;
+      if (bo.banner > 0) {
+        const k = bo.banner / LEVEL2_BANNER;
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, k * 3, (1 - k) * 8);
+        ctx.fillStyle = 'rgba(40,6,0,0.55)'; ctx.fillRect(0, CANVAS_H / 2 - 50, CANVAS_W, 80);
+        ctx.fillStyle = '#ffd27a'; ctx.font = 'bold 40px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('FURNACE LEVEL 2', CANVAS_W / 2, CANVAS_H / 2);
+        ctx.font = 'bold 16px sans-serif'; ctx.fillStyle = '#ffffff';
+        ctx.fillText('He burns hotter: faster smoke, faster coal', CANVAS_W / 2, CANVAS_H / 2 + 22);
+        ctx.textAlign = 'left';
+        ctx.restore();
+      }
+    };
 
     const step = (now: number) => {
       if (!s.running) return;
@@ -187,106 +749,337 @@ export const StarWarsShooter = ({
       const shoot = K['KeyX'] || K['KeyZ'] || K['ControlLeft'] || K['ControlRight'] || T.shoot;
 
       const p = s.player;
-      if (left) { p.vx = -MOVE_SPEED; p.dir = -1; }
+      if (s.intro > 0) {
+        // Being thrown into the furnace: no control until you land inside.
+        s.intro -= dt;
+        if (s.intro <= 0) s.intro = 0;
+      }
+      if (s.intro > 0) p.vx *= 0.9;
+      else if (p.stun > 0.25) p.vx *= 0.9; // still sliding from the bash
+      else if (left) { p.vx = -MOVE_SPEED; p.dir = -1; }
       else if (right) { p.vx = MOVE_SPEED; p.dir = 1; }
       else p.vx *= 0.75;
 
-      if (jump && p.onGround) { p.vy = JUMP_V; p.onGround = false; }
+      if (s.phase === 2 && s.standing && p.onGround && (K['ArrowDown'] || K['KeyS'])) {
+        // drop through the platform you are on
+        s.standing = null; p.onGround = false; p.y += 6;
+      }
+      if (jump && p.onGround && s.intro <= 0) {
+        s.standing = null;
+        p.vy = JUMP_V; p.onGround = false;
+        dust(p.x + PLAYER_W / 2, GROUND_Y, 6, 26, 60);
+      }
 
       // Shooting
       p.boltCooldown -= dt;
-      if (shoot && p.boltCooldown <= 0) {
+      if (p.muzzle > 0) p.muzzle -= dt;
+      p.kick = Math.max(0, p.kick - dt * 9);
+      if (p.stun > 0) p.stun -= dt;
+      if (p.healFlash > 0) p.healFlash -= dt;
+      if (shoot && p.boltCooldown <= 0 && p.stun <= 0 && s.intro <= 0) {
         p.boltCooldown = BOLT_COOLDOWN;
-        s.bolts.push({
-          x: p.dir > 0 ? p.x + PLAYER_W : p.x - 12,
-          y: p.y + PLAYER_H * 0.4,
-          vx: BOLT_SPEED * p.dir,
-          alive: true,
-        });
+        p.muzzle = 0.07;
+        p.kick = 1;
+        const mx = p.dir > 0 ? p.x + PLAYER_W + 4 : p.x - 4;
+        const my = p.y + PLAYER_H * 0.42;
+        s.bolts.push({ x: mx, y: my, vx: BOLT_SPEED * p.dir, alive: true });
+        // a few hot flecks leave the muzzle with the bolt
+        for (let i = 0; i < 4; i++) {
+          emit({ x: mx, y: my, vx: p.dir * (150 + Math.random() * 200), vy: (Math.random() - 0.5) * 140,
+            life: 0.1 + Math.random() * 0.1, size: 1.4, g: 300, drag: 4, color: '#d4ff7a', glow: true });
+        }
+        // and a breath of smoke drifts up off the barrel
+        emit({ x: mx, y: my, vx: p.dir * 30, vy: -25, life: 0.5, size: 4, g: -40, drag: 2,
+          color: 'rgba(200,220,190,0.25)', glow: false, grow: true });
       }
 
       // ---- Physics ----
-      p.vy += GRAVITY * dt;
+      const feetBefore = p.y + PLAYER_H;
+      if (s.phase === 2 && s.standing) {
+        // platforms are bolted down; a coal lump can burst out from under you
+        const pf = s.standing;
+        const cx = p.x + PLAYER_W / 2;
+        if (cx < pf.x - 6 || cx > pf.x + pf.w + 6) { s.standing = null; p.onGround = false; }
+        else { p.y = pf.y - PLAYER_H; p.vy = 0; }
+      }
+      if (!s.standing) p.vy += GRAVITY * dt;
       p.x += p.vx * dt;
-      p.y += p.vy * dt;
+      if (!s.standing) p.y += p.vy * dt;
       if (p.x < 20) p.x = 20;
-      if (p.x + PLAYER_W > CANVAS_W - VADER_W * 0.35) p.x = CANVAS_W - VADER_W * 0.35 - PLAYER_W;
-      if (p.y + PLAYER_H >= GROUND_Y) {
+      const wallX = s.phase === 2 ? BOILER_LEFT - 12 : CANVAS_W - VADER_W * 0.35;
+      if (p.x + PLAYER_W > wallX) p.x = wallX - PLAYER_W;
+      if (s.phase === 2 && !s.standing && p.vy >= 0) {
+        const cx = p.x + PLAYER_W / 2;
+        for (const pf of [...s.platforms, ...s.coals.filter(c => c.landed).map(c => c.pad)]) {
+          // land on top from above
+          if (cx >= pf.x - 4 && cx <= pf.x + pf.w + 4 && feetBefore <= pf.y + 10 && p.y + PLAYER_H >= pf.y) {
+            if (!p.onGround) {
+              p.land = Math.min(1, p.vy / 900);
+              dust(cx, pf.y, 4, 30, 40);
+            }
+            s.standing = pf; p.y = pf.y - PLAYER_H; p.vy = 0; p.onGround = true;
+            break;
+          }
+        }
+      }
+      if (s.phase === 2 && !s.standing && p.y + PLAYER_H >= GROUND_Y - 4 && s.intro <= 0 && !s.victory) {
+        // the fire floor: it burns and throws you back up
+        p.y = GROUND_Y - 4 - PLAYER_H;
+        p.vy = JUMP_V * 0.9; p.onGround = false;
+        if (p.invuln <= 0) hurt(FIRE_DMG, 0.7);
+        for (let i = 0; i < 10; i++) emit({ x: p.x + Math.random() * PLAYER_W, y: GROUND_Y - 6, vx: (Math.random() - 0.5) * 120, vy: -120 - Math.random() * 200,
+          life: 0.4 + Math.random() * 0.3, size: 2 + Math.random() * 2, g: -60, drag: 1, color: Math.random() < 0.5 ? '#ffb347' : '#ff5a1a', glow: true });
+      }
+      if (!s.standing && p.y + PLAYER_H >= GROUND_Y) {
+        if (!p.onGround) {
+          // landing: squash scales with how hard you came down
+          p.land = Math.min(1, p.vy / 900);
+          dust(p.x + PLAYER_W / 2, GROUND_Y, 5 + Math.round(p.land * 6), 34, 50);
+        }
         p.y = GROUND_Y - PLAYER_H;
         p.vy = 0;
         p.onGround = true;
       }
+      p.land = Math.max(0, p.land - dt * 5);
       if (p.invuln > 0) p.invuln -= dt;
+      // stride: one full step cycle every ~70 px of ground covered
+      if (p.onGround && Math.abs(p.vx) > 30) {
+        p.walkPhase += (Math.abs(p.vx) * dt) / 70 * Math.PI * 2;
+        p.dustTimer -= dt;
+        if (p.dustTimer <= 0) {
+          p.dustTimer = 0.16;
+          dust(p.x + PLAYER_W / 2 - p.dir * 12, GROUND_Y, 1, 8, 25);
+        }
+      } else {
+        // settle the stride back to a standing pose rather than freezing mid-step
+        const k = Math.round(p.walkPhase / Math.PI) * Math.PI;
+        p.walkPhase += (k - p.walkPhase) * Math.min(1, dt * 12);
+      }
+
+      const knightDown = (tr: Trooper) => {
+        const sp = TROOPER_SPEC[tr.kind];
+        s.score += sp.score; setScore(s.score);
+        for (let i = 0; i < 14; i++) {
+          emit({ x: tr.x + sp.w / 2, y: tr.y - sp.h * Math.random(), vx: (Math.random() - 0.5) * 260, vy: -100 - Math.random() * 200,
+            life: 0.5 + Math.random() * 0.4, size: 2 + Math.random() * 2, g: 1000, drag: 0.8,
+            color: tr.kind === 'horse' ? '#6b4428' : tr.kind === 'sword' ? '#9aa3ad' : '#3f6b35', glow: false });
+        }
+      };
 
       // ---- Bolts ----
       for (const b of s.bolts) {
         b.x += b.vx * dt;
         if (b.x > CANVAS_W + 40 || b.x < -40) b.alive = false;
         for (const tr of s.troopers) {
-          if (b.alive && tr.hp > 0 && b.x > tr.x && b.x < tr.x + TROOPER_W && b.y > GROUND_Y - TROOPER_H && b.y < GROUND_Y) {
-            b.alive = false; tr.hp -= 1; tr.hitFlash = 0.2;
-            if (tr.hp <= 0) { s.score += 25; setScore(s.score); }
+          const sp = TROOPER_SPEC[tr.kind];
+          if (!b.alive || tr.hp <= 0 || tr.state === 'drop') continue;
+          if (b.x > tr.x && b.x < tr.x + sp.w && b.y > tr.y - sp.h && b.y < tr.y) {
+            b.alive = false;
+            // the shield takes anything that comes at its face
+            if (tr.shield > 0 && Math.sign(b.vx) === -tr.dir) {
+              tr.shield -= PLAYER_BOLT_DMG; tr.shieldFlash = 0.15;
+              sparks(b.x, b.y, b.vx, '#9fd8ff', 8);
+              if (tr.shield <= 0) {
+                tr.shield = 0;
+                // shield shattered: Ferdi gets some health back, the knight gets angry
+                p.hp = Math.min(PLAYER_MAX_HP, p.hp + SHIELD_BREAK_HEAL);
+                p.healFlash = 0.6;
+                s.score += 15; setScore(s.score);
+                for (let i = 0; i < 22; i++) {
+                  emit({ x: tr.x + sp.w / 2 + tr.dir * 18, y: tr.y - sp.h * (0.2 + Math.random() * 0.6),
+                    vx: (Math.random() - 0.5) * 320, vy: -80 - Math.random() * 260, life: 0.6 + Math.random() * 0.4,
+                    size: 2 + Math.random() * 2.5, g: 1100, drag: 0.6, color: Math.random() < 0.5 ? '#cfe9ff' : '#8fb8d8', glow: Math.random() < 0.3 });
+                }
+                s.shake = Math.max(s.shake, 0.15);
+              }
+            } else {
+              tr.hp -= PLAYER_BOLT_DMG; tr.hitFlash = 0.2;
+              sparks(b.x, b.y, b.vx, '#d4ff7a', 10);
+              if (tr.hp <= 0) knightDown(tr);
+            }
           }
         }
-        // Hit Vader
-        if (b.alive && b.x > vaderHitLeft && b.x < vaderHitRight && b.y > vaderScreenY + 60 && b.y < vaderScreenY + VADER_H - 80) {
+        // Hit the boss
+        if (s.phase === 1 && s.intro <= 0 && b.alive && b.x > vaderHitLeft && b.x < vaderHitRight && b.y > vaderScreenY + 60 && b.y < vaderScreenY + VADER_H - 80) {
           b.alive = false;
-          s.vader.hp -= 1;
+          s.vader.hp -= PLAYER_BOLT_DMG;
           s.vader.hitFlash = 0.3;
+          sparks(b.x, b.y, b.vx, '#ffd27a', 14);
+          s.shake = Math.max(s.shake, 0.12);
           s.score += 10;
           setVaderHp(s.vader.hp);
           setScore(s.score);
-          if (s.vader.hp <= 0 && !s.victory) {
-            s.victory = true;
-            s.running = false;
-            setIsVictory(true);
-          }
+          if (s.vader.hp <= 0 && s.phase === 1) intoFurnace();
         }
       }
       s.bolts = s.bolts.filter(b => b.alive);
 
-      // ---- Vader logic ----
       const v = s.vader;
+      if (s.phase === 2) furnaceUpdate(dt, now / 1000);
+      else {
+      // ---- Boss logic ----
       if (v.hitFlash > 0) v.hitFlash -= dt;
       if (v.recoil > 0) v.recoil = Math.max(0, v.recoil - dt * 2.5);
       // Pace back and forth when not attacking
-      if (v.windup <= 0 && v.recoil <= 0) {
+      if (v.windup <= 0 && v.recoil <= 0 && v.stomp <= 0) {
         v.offset += v.walkDir * 45 * dt;
         v.walkPhase += dt * 6;
         if (v.offset < -90) { v.offset = -90; v.walkDir = 1; }
         if (v.offset > 0) { v.offset = 0; v.walkDir = -1; }
       }
-      // ---- Stormtroopers ----
+      // ---- Reinforcements ----
+      // Every 13 seconds he stomps, the ceiling hatches open and
+      // the next wave drops in, whether or not the last one is beaten. A
+      // crowded arena holds the drop back until it thins out.
       s.trooperTimer -= dt;
-      if (s.trooperTimer <= 0 && s.troopers.length < 2) {
-        s.troopers.push({ x: -TROOPER_W, hp: 2, shootTimer: 1.2, phase: 0, dir: 1, hitFlash: 0 });
-        s.trooperTimer = 7;
+      if (s.trooperTimer <= 0 && s.troopers.length < 4 && v.stomp <= 0 && v.windup <= 0) {
+        {
+          const w = s.wave < WAVES.length
+            ? WAVES[s.wave]
+            : (['bow', 'sword', 'horse'] as TrooperKind[]).sort(() => Math.random() - 0.5).slice(0, 3);
+          s.pendingWave = [...w];
+          s.wave += 1;
+          v.stomp = STOMP_TIME;
+          s.trooperTimer = WAVE_EVERY;
+        }
+      }
+      if (v.stomp > 0) {
+        const before = v.stomp;
+        v.stomp -= dt;
+        // the foot comes down two thirds of the way through
+        if (before > STOMP_TIME * 0.35 && v.stomp <= STOMP_TIME * 0.35) {
+          s.shake = Math.max(s.shake, 0.5);
+          dust(vaderScreenX + VADER_W * 0.1, GROUND_Y, 18, 120, 140);
+          for (let i = 0; i < 18; i++) {
+            const a = -Math.PI * (0.1 + Math.random() * 0.8);
+            emit({ x: vaderScreenX + VADER_W * 0.1, y: GROUND_Y - 2, vx: Math.cos(a) * 300, vy: Math.sin(a) * 300,
+              life: 0.4 + Math.random() * 0.4, size: 1.5 + Math.random() * 2, g: 1200, drag: 1, color: '#6a4a4a', glow: false });
+          }
+          // grit shaken loose from the ceiling all along the arena
+          for (let i = 0; i < 24; i++) {
+            emit({ x: Math.random() * (CANVAS_W - 200), y: CEILING_Y + 2, vx: (Math.random() - 0.5) * 20, vy: 30 + Math.random() * 80,
+              life: 0.8 + Math.random() * 0.6, size: 1 + Math.random() * 1.5, g: 600, drag: 0.3, color: '#7a6a70', glow: false });
+          }
+          // open a hatch for each knight, and drop them through
+          const free = HATCHES.map((_, k) => k).sort(() => Math.random() - 0.5);
+          s.pendingWave.forEach((kind, n) => {
+            const k = free[n % free.length];
+            const sp = TROOPER_SPEC[kind];
+            s.hatchHold[k] = 1.6;
+            s.troopers.push({
+              kind, x: HATCHES[k] - sp.w / 2, y: CEILING_Y - 10 - n * 30, vy: 0,
+              hp: sp.hp, maxHp: sp.hp, shield: sp.shield, state: 'drop', landT: 0,
+              shootTimer: 0.6 + Math.random() * 0.6, phase: 0, dir: 1, hitFlash: 0,
+              strike: 0, struck: false, shieldFlash: 0, burn: 0,
+            });
+          });
+          s.pendingWave = [];
+        }
+      }
+      for (let k = 0; k < HATCHES.length; k++) {
+        if (s.hatchHold[k] > 0) { s.hatchHold[k] -= dt; s.hatchOpen[k] = Math.min(1, s.hatchOpen[k] + dt * 5); }
+        else s.hatchOpen[k] = Math.max(0, s.hatchOpen[k] - dt * 2);
       }
       for (const tr of s.troopers) {
+        const sp = TROOPER_SPEC[tr.kind];
         if (tr.hitFlash > 0) tr.hitFlash -= dt;
-        const dist = p.x - tr.x;
-        tr.dir = dist >= 0 ? 1 : -1;
-        if (Math.abs(dist) > 220) { tr.x += tr.dir * 90 * dt; tr.phase += dt * 9; }
-        else tr.phase *= 0.9;
+        if (tr.shieldFlash > 0) tr.shieldFlash -= dt;
+        if (tr.burn > 0 && tr.hp > 0) {
+          const step = Math.min(dt, tr.burn);
+          tr.burn -= dt;
+          tr.hp -= BURN_DMG / BURN_TIME * step;
+          // flames licking up the knight (the rider, on a horse)
+          const top = tr.kind === 'horse' ? 0.55 : 0.1;
+          if (Math.random() < dt * 30) {
+            emit({ x: tr.x + sp.w * (tr.kind === 'horse' ? 0.35 + Math.random() * 0.3 : 0.2 + Math.random() * 0.6),
+              y: tr.y - sp.h * (top + Math.random() * 0.45), vx: (Math.random() - 0.5) * 30, vy: -60 - Math.random() * 60,
+              life: 0.35 + Math.random() * 0.3, size: 3 + Math.random() * 3, g: -120, drag: 0.5,
+              color: Math.random() < 0.5 ? '#ffb347' : '#ff5a1f', glow: true });
+          }
+          if (tr.hp <= 0) knightDown(tr);
+        }
+        if (tr.state === 'drop') {
+          // a hatch only opens once the stomp has landed, so they fall through it
+          tr.vy += GRAVITY * 0.8 * dt;
+          tr.y += tr.vy * dt;
+          if (tr.y >= GROUND_Y) {
+            tr.y = GROUND_Y; tr.vy = 0; tr.state = 'land'; tr.landT = 0.6;
+            if (s.vader.windup <= 0) s.vader.attackTimer = Math.max(s.vader.attackTimer, LANDING_GRACE);
+            dust(tr.x + sp.w / 2, GROUND_Y, 10, 50, 80);
+            s.shake = Math.max(s.shake, 0.08);
+          }
+          continue;
+        }
+        if (tr.state === 'land') {
+          tr.landT -= dt;
+          tr.dir = p.x + PLAYER_W / 2 >= tr.x + sp.w / 2 ? 1 : -1;
+          if (tr.landT <= 0) tr.state = 'active';
+          continue;
+        }
+        const dist = p.x + PLAYER_W / 2 - (tr.x + sp.w / 2);
+        if (tr.strike <= 0) tr.dir = dist >= 0 ? 1 : -1;
+        const shielded = tr.shield > 0;
+        const speed = shielded ? sp.speed : sp.fastSpeed;
+        const melee = tr.kind !== 'bow';
+        const reach = sp.range + (melee ? PLAYER_W / 2 : 0);
+        if (Math.abs(dist) > reach && tr.strike <= 0) {
+          tr.x += tr.dir * speed * dt;
+          tr.phase += dt * (tr.kind === 'horse' ? 12 : speed > 120 ? 16 : speed < 60 ? 5 : 9);
+        } else tr.phase *= 0.9;
+        tr.x = Math.max(0, Math.min(CANVAS_W - VADER_W * 0.4 - sp.w, tr.x));
         tr.shootTimer -= dt;
-        if (tr.shootTimer <= 0) {
-          tr.shootTimer = 1.8;
-          s.enemyBolts.push({ x: tr.x + (tr.dir > 0 ? TROOPER_W : 0), y: GROUND_Y - TROOPER_H * 0.55, vx: 420 * tr.dir, alive: true });
+        if (melee) {
+          // close-range slash or lance thrust: a short wind-up, then the swing
+          if (tr.strike > 0) {
+            tr.strike += dt / 0.55;
+            if (!tr.struck && tr.strike > 0.6) {
+              tr.struck = true;
+              if (Math.abs(dist) < reach + 14 && p.y + PLAYER_H > GROUND_Y - sp.h) {
+                if (hurt(sp.damage, 0.9)) {
+                  // the bash breaks your guard: knocked back, gun down for a moment
+                  p.vx = tr.dir * 520; p.vy = -260; p.onGround = false; p.stun = tr.kind === 'sword' ? 0.7 : 0.35;
+                  sparks(p.x + PLAYER_W / 2, p.y + PLAYER_H * 0.5, -tr.dir, '#9fd8ff', 12);
+                  s.shake = Math.max(s.shake, 0.25);
+                }
+              }
+            }
+            if (tr.strike >= 1) { tr.strike = 0; tr.struck = false; }
+          } else if (Math.abs(dist) <= reach + 6 && tr.shootTimer <= 0) {
+            tr.shootTimer = shielded ? sp.fireEvery : sp.fireEvery * 0.7;
+            tr.strike = 0.001;
+          }
+        } else if (Math.abs(dist) <= reach + 4 && tr.shootTimer <= 0) {
+          tr.shootTimer = sp.fireEvery * (0.85 + Math.random() * 0.3);
+          s.enemyBolts.push({ x: tr.x + (tr.dir > 0 ? sp.w : 0), y: GROUND_Y - sp.h * 0.66, vx: 470 * tr.dir, alive: true, dmg: sp.damage });
         }
       }
       s.troopers = s.troopers.filter(tr => tr.hp > 0);
       for (const eb of s.enemyBolts) {
         eb.x += eb.vx * dt;
         if (eb.x < -40 || eb.x > CANVAS_W + 40) eb.alive = false;
-        if (eb.alive && p.invuln <= 0 && eb.x > p.x && eb.x < p.x + PLAYER_W && eb.y > p.y && eb.y < p.y + PLAYER_H) {
-          eb.alive = false; s.lives -= 1; p.invuln = 1.5; setLives(s.lives);
-          if (s.lives <= 0 && !s.gameOver) { s.gameOver = true; s.running = false; setIsGameOver(true); }
+        if (eb.alive && eb.x > p.x && eb.x < p.x + PLAYER_W && eb.y > p.y && eb.y < p.y + PLAYER_H) {
+          if (p.invuln <= 0) {
+            sparks(eb.x, eb.y, eb.vx, '#d9c08a', 8);
+            eb.alive = false;
+            hurt(eb.dmg, 0.3);
+          }
         }
       }
       s.enemyBolts = s.enemyBolts.filter(eb => eb.alive);
       if (v.windup > 0) {
         v.windup -= dt;
-        v.handRaise = Math.min(1, v.handRaise + dt * 4);
+        v.handRaise = Math.min(1, v.handRaise + dt * 2.2);
+        // heat gathering: embers drawn in from all round toward the glove
+        if (v.handX && Math.random() < 0.9) {
+          for (let i = 0; i < 2; i++) {
+            const a = Math.random() * Math.PI * 2, r = 70 + Math.random() * 90;
+            emit({ x: v.handX + Math.cos(a) * r, y: v.handY + Math.sin(a) * r,
+              vx: -Math.sin(a) * 60, vy: Math.cos(a) * 60,
+              life: 0.45, size: 1.5 + Math.random() * 2, drag: 1.5,
+              color: Math.random() < 0.3 ? '#ffe2a0' : '#ff7a1a', glow: true,
+              pull: { x: v.handX, y: v.handY, k: 18 } });
+          }
+        }
         if (v.windup <= 0) {
           // spawn shockwave
           s.shockwaves.push({
@@ -295,20 +1088,68 @@ export const StarWarsShooter = ({
             w: 96,
             h: SHOCKWAVE_H,
             hitCooldown: 0,
+            age: 0,
+            seed: Math.random() * 10,
+            burned: [],
           });
           v.attackTimer = ATTACK_INTERVAL;
           v.recoil = 1;
+          s.shake = 0.35;
+          // the slam: a ring of grit thrown off the ground where the wave is born
+          for (let i = 0; i < 26; i++) {
+            const a = -Math.PI * (0.05 + Math.random() * 0.9);
+            const sp = 120 + Math.random() * 380;
+            emit({ x: vaderScreenX + 20, y: GROUND_Y - 2, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+              life: 0.4 + Math.random() * 0.5, size: 1.5 + Math.random() * 2.5, g: 1200, drag: 1,
+              color: Math.random() < 0.5 ? '#4a3a30' : '#ffa040', glow: Math.random() < 0.4 });
+          }
+          dust(vaderScreenX + 20, GROUND_Y, 12, 90, 120);
         }
       } else {
         v.handRaise = Math.max(0, v.handRaise - dt * 3);
-        v.attackTimer -= dt;
-        if (v.attackTimer <= 0) v.windup = WINDUP_TIME;
+        if (v.stomp <= 0) v.attackTimer -= dt;
+        if (v.attackTimer <= 0 && v.stomp <= 0) v.windup = WINDUP_TIME;
       }
 
       // ---- Shockwaves ----
       for (const sw of s.shockwaves) {
         sw.x -= SHOCKWAVE_SPEED * dt;
+        sw.age += dt;
         if (sw.hitCooldown > 0) sw.hitCooldown -= dt;
+        const grow = easeOut(clamp01(sw.age / 0.35));
+        const WH = sw.h * 1.6 * grow;
+        // embers thrown up off the flames, drifting back as it rolls on
+        for (let i = 0; i < 2; i++) {
+          emit({ x: sw.x + Math.random() * WH * 0.8, y: GROUND_Y - WH * (0.3 + Math.random() * 0.6),
+            vx: -SHOCKWAVE_SPEED * 0.5 + Math.random() * 120, vy: -60 - Math.random() * 120,
+            life: 0.4 + Math.random() * 0.4, size: 1 + Math.random() * 1.8, g: -140, drag: 1.2,
+            color: Math.random() < 0.4 ? '#ffe08a' : '#ff7a1a', glow: true });
+        }
+        // smoke rolling up behind it
+        if (Math.random() < 0.5) {
+          emit({ x: sw.x + sw.w * (0.5 + Math.random() * 0.8), y: GROUND_Y - WH * 0.6,
+            vx: -40 + Math.random() * 30, vy: -40 - Math.random() * 30, life: 0.8 + Math.random() * 0.5,
+            size: 6 + Math.random() * 6, g: -30, drag: 1, color: 'rgba(60,50,45,0.35)', glow: false, grow: true });
+        }
+        // sparks scraped off the floor at the front
+        if (Math.random() < 0.8) {
+          emit({ x: sw.x - 4, y: GROUND_Y - 1, vx: -SHOCKWAVE_SPEED * (0.6 + Math.random() * 0.6), vy: -40 - Math.random() * 160,
+            life: 0.3 + Math.random() * 0.3, size: 1 + Math.random() * 1.6, g: 1100, drag: 0.5,
+            color: Math.random() < 0.5 ? '#ffb070' : '#ff6a1a', glow: true });
+        }
+        // Burn the knights it rolls over, once per wave
+        for (const tr of s.troopers) {
+          if (tr.hp <= 0 || tr.state === 'drop' || sw.burned.includes(tr)) continue;
+          const tw = TROOPER_SPEC[tr.kind].w;
+          if (tr.x < sw.x + sw.w && tr.x + tw > sw.x) {
+            sw.burned.push(tr);
+            tr.burn = BURN_TIME;
+            // and the shield is scorched
+            if (tr.shield > 0) {
+              tr.shield = Math.max(0, tr.shield - WAVE_SHIELD_DMG); tr.shieldFlash = 0.15;
+            }
+          }
+        }
         // Collide with player
         if (
           sw.hitCooldown <= 0 &&
@@ -319,19 +1160,39 @@ export const StarWarsShooter = ({
           p.y + PLAYER_H > sw.y
         ) {
           sw.hitCooldown = 0.5;
-          s.lives -= 1;
-          p.invuln = 1.5;
-          setLives(s.lives);
-          if (s.lives <= 0 && !s.gameOver) {
-            s.gameOver = true;
-            s.running = false;
-            setIsGameOver(true);
-          }
+          hurt(SHOCKWAVE_DMG, 1.2);
         }
       }
       s.shockwaves = s.shockwaves.filter(sw => sw.x + sw.w > -40);
+      } // end of phase 1
+
+      // ---- Particles ----
+      for (const q of s.particles) {
+        q.life -= dt;
+        if (q.pull) {
+          const dx = q.pull.x - q.x, dy = q.pull.y - q.y;
+          q.vx += dx * q.pull.k * dt; q.vy += dy * q.pull.k * dt;
+          if (dx * dx + dy * dy < 100) q.life = Math.min(q.life, 0.05);
+        }
+        q.vy += q.g * dt;
+        const dr = Math.max(0, 1 - q.drag * dt);
+        q.vx *= dr; q.vy *= dr;
+        q.x += q.vx * dt; q.y += q.vy * dt;
+        // grit bounces once off the floor and skids
+        if (q.g > 500 && q.y > GROUND_Y) { q.y = GROUND_Y; q.vy *= -0.3; q.vx *= 0.6; }
+      }
+      s.particles = s.particles.filter(q => q.life > 0);
+      s.shake = Math.max(0, s.shake - dt);
 
       // ---- Render ----
+      ctx.save();
+      if (s.shake > 0) {
+        const m = s.shake * 22;
+        ctx.translate((Math.random() - 0.5) * m, (Math.random() - 0.5) * m);
+      }
+      const t = now / 1000;
+      if (s.phase === 2) drawFurnace(t);
+      else {
       // Sky/space background
       const bg = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
       bg.addColorStop(0, '#02020a');
@@ -341,7 +1202,6 @@ export const StarWarsShooter = ({
       ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
       // Stars
-      const t = now / 1000;
       ctx.fillStyle = '#fff';
       for (const st of s.starField) {
         const a = 0.4 + Math.sin(t * 3 + st.tw) * 0.3;
@@ -374,238 +1234,358 @@ export const StarWarsShooter = ({
       ctx.fillStyle = 'rgba(255, 60, 60, 0.35)';
       ctx.fillRect(0, GROUND_Y - 1, CANVAS_W, 2);
 
-      // Red ground glow under Vader
+      // Furnace glow on the floor under the Metal Mechanic
       const glowPulse = 1 + Math.sin(t * 3) * 0.15;
       const rg = ctx.createRadialGradient(
         vaderScreenX + VADER_W * 0.3, GROUND_Y, 0,
         vaderScreenX + VADER_W * 0.3, GROUND_Y, VADER_W * 0.7 * glowPulse,
       );
-      rg.addColorStop(0, 'rgba(255,40,40,0.5)');
-      rg.addColorStop(1, 'rgba(255,40,40,0)');
+      rg.addColorStop(0, 'rgba(255,110,30,0.4)');
+      rg.addColorStop(1, 'rgba(255,110,30,0)');
       ctx.fillStyle = rg;
-      ctx.fillRect(vaderScreenX - 120, GROUND_Y - 120, VADER_W + 150, 220);
+      ctx.beginPath();
+      ctx.arc(vaderScreenX + VADER_W * 0.3, GROUND_Y, VADER_W * 0.7 * glowPulse, 0, Math.PI * 2);
+      ctx.fill();
 
-      // Vader
-      if (s.vaderImg) {
+      // The ceiling and its hatches. Reinforcements drop through these.
+      {
+        const cg = ctx.createLinearGradient(0, 0, 0, CEILING_Y);
+        cg.addColorStop(0, '#0d0d12'); cg.addColorStop(1, '#2a2730');
+        ctx.fillStyle = cg; ctx.fillRect(0, 0, CANVAS_W, CEILING_Y);
+        ctx.fillStyle = 'rgba(255,60,60,0.35)'; ctx.fillRect(0, CEILING_Y - 2, CANVAS_W, 2);
+        for (let x = 20; x < CANVAS_W; x += 60) { ctx.fillStyle = '#1a181f'; ctx.fillRect(x, 6, 30, 4); }
+        for (let k = 0; k < HATCHES.length; k++) {
+          const o = easeInOut(s.hatchOpen[k]);
+          const hx = HATCHES[k], hw = 64;
+          // light spilling down out of an open hatch
+          if (o > 0.02) {
+            const lg = ctx.createLinearGradient(0, CEILING_Y, 0, GROUND_Y);
+            lg.addColorStop(0, `rgba(255,230,200,${0.28 * o})`); lg.addColorStop(1, 'rgba(255,230,200,0)');
+            ctx.fillStyle = lg;
+            ctx.beginPath(); ctx.moveTo(hx - hw / 2, CEILING_Y); ctx.lineTo(hx + hw / 2, CEILING_Y);
+            ctx.lineTo(hx + hw, GROUND_Y); ctx.lineTo(hx - hw, GROUND_Y); ctx.closePath(); ctx.fill();
+            ctx.fillStyle = `rgba(255,240,220,${0.8 * o})`; ctx.fillRect(hx - hw / 2, CEILING_Y - 8, hw, 8);
+          }
+          // two doors that swing down and apart
+          ctx.fillStyle = '#3b3742'; ctx.strokeStyle = '#111'; ctx.lineWidth = 1.5;
+          for (const sgn of [-1, 1]) {
+            ctx.save();
+            ctx.translate(hx + sgn * hw / 2, CEILING_Y - 2);
+            ctx.rotate(-sgn * o * 1.35);
+            ctx.beginPath(); ctx.rect(sgn > 0 ? -hw / 2 : 0, 0, hw / 2, 6); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = '#ff4040'; ctx.fillRect(sgn > 0 ? -6 : 2, 2, 4, 2); ctx.fillStyle = '#3b3742';
+            ctx.restore();
+          }
+        }
+      }
+
+      // The Metal Mechanic, drawn in parts: legs, pelvis, chest, head and two arms.
+      {
         ctx.save();
         if (v.hitFlash > 0) ctx.globalAlpha = 0.5 + Math.sin(t * 30) * 0.5;
-        ctx.shadowColor = 'rgba(255,30,30,0.9)';
-        ctx.shadowBlur = 28;
-        // Breathing + sway, lean back on wind-up, lunge forward on release
-        const breathe = Math.sin(t * 2.2);
-        const sx = 1 + breathe * 0.015;
-        const sy = 1 - breathe * 0.02 + v.handRaise * 0.04;
-        const lean = -v.handRaise * 0.06 + v.recoil * 0.1 + Math.sin(t * 1.3) * 0.015;
-        const shake = v.windup > 0 ? (Math.random() - 0.5) * 4 * v.handRaise : 0;
-        const pivotX = vaderScreenX + VADER_W / 2;
-        const pivotY = vaderScreenY + VADER_H;
-        const walking = v.windup <= 0 && v.recoil <= 0;
-        const stepBob = walking ? -Math.abs(Math.sin(v.walkPhase)) * 10 : 0;
-        const stepTilt = walking ? Math.sin(v.walkPhase) * 0.035 : 0;
-        ctx.translate(pivotX + shake - v.recoil * 18, pivotY + v.recoil * 6 + stepBob);
-        ctx.rotate(lean + stepTilt);
-        ctx.scale(sx, sy);
-        // Body twists toward the attack
-        ctx.save();
-        ctx.translate(0, -VADER_H * 0.5);
-        ctx.rotate(-v.handRaise * 0.08 + v.recoil * 0.12);
-        ctx.drawImage(s.vaderImg, -VADER_W / 2, -VADER_H * 0.5, VADER_W, VADER_H);
-        ctx.restore();
-        // Attack arm: hangs, rises overhead on wind-up, slams down on release
-        ctx.shadowBlur = 0;
-        const shX = -VADER_W * 0.22, shY = -VADER_H * 0.64;
-        const restA = Math.PI * 0.62 + (walking ? Math.sin(v.walkPhase) * 0.15 : 0);
-        const upA = -Math.PI * 0.62;
-        const slamA = Math.PI * 0.85;
-        let armA = restA + (upA - restA) * v.handRaise;
-        if (v.recoil > 0) armA = slamA + (restA - slamA) * (1 - v.recoil);
-        const armL = VADER_H * 0.3;
-        ctx.save();
-        ctx.translate(shX, shY);
-        ctx.rotate(armA);
-        ctx.fillStyle = '#0b0b0f';
-        ctx.strokeStyle = '#2a2a33';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.roundRect(0, -14, armL, 28, 14);
-        ctx.fill(); ctx.stroke();
-        // gloved fist
-        ctx.beginPath();
-        ctx.arc(armL, 0, 20, 0, Math.PI * 2);
-        ctx.fill(); ctx.stroke();
-        // charging orb in hand
-        if (v.handRaise > 0.02) {
-          const orbR = 10 + v.handRaise * 28 + Math.sin(t * 20) * 3;
-          const og = ctx.createRadialGradient(armL, 0, 0, armL, 0, orbR);
-          og.addColorStop(0, 'rgba(255,220,220,1)');
-          og.addColorStop(0.4, 'rgba(255,40,40,0.9)');
-          og.addColorStop(1, 'rgba(255,40,40,0)');
-          ctx.fillStyle = og;
-          ctx.beginPath();
-          ctx.arc(armL, 0, orbR, 0, Math.PI * 2);
-          ctx.fill();
+        const walking = v.windup <= 0 && v.recoil <= 0 && v.stomp <= 0;
+        const st = v.stomp > 0 ? 1 - v.stomp / STOMP_TIME : -1;
+        const ph = v.walkPhase;
+        // legs: standing with the front foot forward, a stride when walking
+        let tF = 0.1, kF = -0.06, tB = -0.14, kB = -0.1, toeF = 0;
+        if (walking) {
+          tF = 0.08 + Math.sin(ph) * 0.3; kF = -0.06 - Math.max(0, Math.cos(ph)) * 0.65;
+          tB = -0.12 - Math.sin(ph) * 0.3; kB = -0.08 - Math.max(0, -Math.cos(ph)) * 0.65;
         }
+        // the stomp: knee up high, hold, slam the boot down, sink into it
+        let dip = 0, lift = 0;
+        if (st >= 0) {
+          lift = st < 0.45 ? easeOut(st / 0.45) : st < 0.55 ? 1 : st < 0.65 ? 1 - Math.pow((st - 0.55) / 0.1, 2) : 0;
+          tF = 0.1 + lift * 1.0; kF = -0.06 - lift * 1.35; toeF = lift * 0.25;
+          tB = -0.14 - lift * 0.06; kB = -0.1 - lift * 0.12;
+          dip = st >= 0.65 ? Math.sin(((st - 0.65) / 0.35) * Math.PI) * 16 : 0;
+        }
+        // the lower foot stands on the floor; the body rides on top of it
+        const hip = Math.max(legDrop(tF, kF), legDrop(tB, kB)) - dip;
+        const lunge = v.recoil > 0 ? (v.recoil > 0.8 ? 1 : v.recoil / 0.8) : 0;
+        const lean = v.handRaise * 0.07 - lunge * 0.13 + lift * 0.05 + Math.sin(t * 1.3) * 0.012 + (walking ? Math.sin(ph * 2) * 0.015 : 0);
+        const fury = clamp01(v.handRaise + lunge);
+        const shake = v.windup > 0 ? (Math.random() - 0.5) * 4 * v.handRaise : 0;
+        ctx.shadowColor = `rgba(255,110,30,${0.35 + fury * 0.5})`;
+        ctx.shadowBlur = 14 + fury * 16;
+        // he stands just inside the right edge, drawn at BOSS_SCALE so his head clears the ceiling
+        ctx.translate(vaderScreenX + VADER_W * 0.26 + shake - lunge * 16, GROUND_Y + 6);
+        ctx.scale(BOSS_SCALE, BOSS_SCALE);
+        // contact shadow
+        ctx.save(); ctx.shadowBlur = 0; ctx.fillStyle = 'rgba(0,0,0,0.45)';
+        ctx.beginPath(); ctx.ellipse(0, 0, 120, 10, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+        ctx.shadowBlur = 0;
+        drawMetalMan(ctx, {
+          t, tF, kF, tB, kB, toeF, hip, lean,
+          nod: v.handRaise * 0.1 - lunge * 0.1 + (walking ? Math.sin(ph * 2) * 0.03 : 0) + (st > 0.62 && st < 0.8 ? -0.12 : 0),
+          swing: walking ? Math.sin(ph) : 0, fury, breathe: Math.sin(t * 2.2),
+        });
+        // Attack arm, solved each frame from where the hand should be: hanging
+        // and swinging with his stride, reaching out and closing round a
+        // fireball, then driven down into the floor to send the wave.
+        const L1 = VADER_H * 0.17, L2 = VADER_H * 0.16, reach = L1 + L2;
+        const swing = walking ? -Math.sin(v.walkPhase) : 0;
+        const rest = { x: -14 + swing * 16, y: reach * 0.9 };
+        const grip = { x: -reach * 0.86, y: -reach * 0.28 };
+        const slam = { x: -reach * 0.8, y: reach * 0.62 };
+        let hx: number, hy: number, curl: number;
+        if (v.recoil > 0) {
+          const k = v.recoil > 0.8 ? easeOut((1 - v.recoil) / 0.2) : 1;
+          const back = v.recoil > 0.8 ? 0 : easeInOut(1 - v.recoil / 0.8);
+          const sx2 = grip.x + (slam.x - grip.x) * k, sy2 = grip.y + (slam.y - grip.y) * k;
+          hx = sx2 + (rest.x - sx2) * back; hy = sy2 + (rest.y - sy2) * back;
+          // the fist stays clenched through the slam and the recovery
+          curl = 0.85 + 0.15 * (1 - back);
+        } else {
+          const r = easeInOut(v.handRaise);
+          hx = rest.x + (grip.x - rest.x) * r;
+          hy = rest.y + (grip.y - rest.y) * r;
+          // a clenched fist at rest, squeezing tighter round the fire as it charges
+          curl = 0.8 + clamp01((v.handRaise - 0.2) / 0.8) * 0.2;
+        }
+        const tremor = v.windup > 0 ? v.handRaise : 0;
+        hx += Math.sin(t * 38) * tremor * 2;
+        hy += Math.cos(t * 33) * tremor * 2;
+        const arm = drawMechArm(ctx, hx, hy, L1, L2, curl, tremor, t);
+        // the shoulder plate goes on last, so the arm comes out of it
+        drawPauldron(ctx);
+        // the palm's on-screen position, for the embers and the fireball
+        ctx.translate(hx, hy);
+        ctx.rotate(arm.fore);
+        ctx.translate(18, 0);
+        const m = ctx.getTransform();
+        v.handX = m.e; v.handY = m.f;
         ctx.restore();
-        ctx.restore();
-      } else {
-        ctx.fillStyle = '#111';
-        ctx.fillRect(vaderScreenX, vaderScreenY, VADER_W, VADER_H);
+        if (v.handRaise > 0.02 || v.recoil > 0.8) drawFireOrb(ctx, v.handX, v.handY, v.recoil > 0.8 ? 1 : v.handRaise, t);
       }
+
 
       // Hand raise orb + telegraph line
       if (v.handRaise > 0.02) {
         ctx.save();
         ctx.globalAlpha = 0.3 + Math.sin(t * 18) * 0.2;
-        ctx.fillStyle = '#ff2222';
+        ctx.fillStyle = '#ff7a1a';
         ctx.fillRect(0, GROUND_Y - 4, CANVAS_W, 4);
         ctx.restore();
       }
 
-      // Shockwaves drawn as curling red waves (moving left, crest at front)
+      // Waves of fire. The hitbox is still the plain sw.x..sw.x+w box.
       for (const sw of s.shockwaves) {
-        const x0 = sw.x, x1 = sw.x + sw.w, base = sw.y + sw.h, top = sw.y;
-        const bob = Math.sin(t * 10 + sw.x * 0.03) * 3;
-        ctx.save();
-        ctx.shadowColor = 'rgba(255,50,50,0.9)';
-        ctx.shadowBlur = 14;
-        const wg = ctx.createLinearGradient(0, top, 0, base);
-        wg.addColorStop(0, '#ffb3a3');
-        wg.addColorStop(0.5, '#e01b1b');
-        wg.addColorStop(1, '#5a0000');
-        ctx.fillStyle = wg;
-        ctx.beginPath();
-        ctx.moveTo(x1 + 30, base);
-        ctx.quadraticCurveTo(x1, base - sw.h * 0.3, x0 + sw.w * 0.45, top + bob);
-        ctx.quadraticCurveTo(x0 + sw.w * 0.1, top - 6 + bob, x0 - 4, top + sw.h * 0.35);
-        ctx.quadraticCurveTo(x0 + sw.w * 0.18, top + sw.h * 0.3, x0 + sw.w * 0.2, top + sw.h * 0.55);
-        ctx.quadraticCurveTo(x0 + sw.w * 0.05, base - 6, x0 - 10, base);
-        ctx.closePath();
-        ctx.fill();
-        // Inner curl (tube)
-        ctx.shadowBlur = 0;
-        ctx.fillStyle = 'rgba(60,0,0,0.75)';
-        ctx.beginPath();
-        ctx.ellipse(x0 + sw.w * 0.24, top + sw.h * 0.5, sw.w * 0.08, sw.h * 0.16, 0, 0, Math.PI * 2);
-        ctx.fill();
-        // Foam on crest
-        ctx.fillStyle = 'rgba(255,230,225,0.95)';
-        for (let i = 0; i < 7; i++) {
-          const fx = x0 + sw.w * (0.02 + i * 0.07) + Math.sin(t * 14 + i) * 2;
-          const fy = top + bob + Math.abs(i - 2) * 3 - 2;
-          ctx.beginPath();
-          ctx.arc(fx, fy, 3.5 - i * 0.3, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        // Spray droplets
-        for (let i = 0; i < 5; i++) {
-          ctx.globalAlpha = 0.5 + Math.random() * 0.5;
-          ctx.beginPath();
-          ctx.arc(x0 - Math.random() * 14, top + Math.random() * sw.h * 0.5, 1.6, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.globalAlpha = 1;
-        // Foamy wake along the ground
-        ctx.fillStyle = 'rgba(255,120,110,0.6)';
-        ctx.fillRect(x0, base - 3, sw.w + 50, 3);
-        ctx.restore();
+        const grow = easeOut(clamp01(sw.age / 0.35));
+        drawFireWave(ctx, sw.x, GROUND_Y, sw.w, sw.h * 1.6 * grow, t, sw.seed);
       }
 
-      // Stormtroopers
+      // Knights: a bowman, a knight with sword and shield, and one on horseback
       for (const tr of s.troopers) {
+        const sp = TROOPER_SPEC[tr.kind];
         ctx.save();
-        const bx = tr.x, by = GROUND_Y;
-        const swing = Math.sin(tr.phase) * 0.5;
-        const bob = -Math.abs(Math.sin(tr.phase)) * 3;
-        if (tr.hitFlash > 0) ctx.globalAlpha = 0.5;
-        ctx.translate(bx + TROOPER_W / 2, by + bob);
-        ctx.scale(tr.dir, 1);
-        ctx.fillStyle = '#f2f2f2'; ctx.strokeStyle = '#111'; ctx.lineWidth = 2;
-        // legs
-        for (const sgn of [1, -1]) {
-          ctx.save(); ctx.translate(sgn * 6, -30); ctx.rotate(swing * sgn);
-          ctx.beginPath(); ctx.roundRect(-5, 0, 10, 30, 4); ctx.fill(); ctx.stroke();
-          ctx.fillStyle = '#222'; ctx.fillRect(-5, 26, 12, 4); ctx.fillStyle = '#f2f2f2';
-          ctx.restore();
+        const running = (tr.kind === 'sword' && tr.shield <= 0) || (tr.kind === 'horse' && tr.state === 'active' && tr.phase > 0.01 && tr.strike <= 0);
+        const bob = tr.state === 'active' && tr.kind !== 'horse' ? -Math.abs(Math.sin(tr.phase)) * (running ? 5 : 3) : 0;
+        const crouch = tr.state === 'land' ? easeOut(clamp01(tr.landT / 0.6)) : 0;
+        const falling = tr.state === 'drop';
+        if (tr.hitFlash > 0) ctx.globalAlpha = 0.55;
+        const air = clamp01((GROUND_Y - tr.y) / 400);
+        ctx.fillStyle = `rgba(0,0,0,${0.4 * (1 - air)})`;
+        ctx.beginPath(); ctx.ellipse(tr.x + sp.w / 2, GROUND_Y + 2, sp.w * 0.45 * (1 - air * 0.6), 4, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.translate(tr.x + sp.w / 2, tr.y + bob);
+        ctx.scale(tr.dir * (1 + crouch * 0.12), 1 - crouch * 0.22);
+        const pose = {
+          kind: tr.kind, t, phase: tr.phase, running, falling, crouch, strike: tr.strike,
+          draw: tr.kind === 'bow' && tr.state === 'active' ? clamp01(1 - tr.shootTimer / 0.6) : 0,
+          shield: tr.shield, shieldMax: sp.shield, shieldFlash: tr.shieldFlash,
+        };
+        if (tr.kind === 'horse') drawHorseKnight(ctx, pose);
+        else { const k = sp.h / 74; ctx.scale(k, k); drawFootKnight(ctx, pose); }
+        ctx.restore();
+        // health (and shield) over their heads once they are on the ground
+        if (!falling) {
+          const bw = 40, bx = tr.x + sp.w / 2 - bw / 2, byy = tr.y - sp.h - 18;
+          ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(bx - 1, byy - 1, bw + 2, 6);
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(bx, byy, bw * Math.max(0, tr.hp) / tr.maxHp, 4);
+          if (sp.shield > 0 && tr.shield > 0) {
+            ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(bx - 1, byy - 7, bw + 2, 5);
+            ctx.fillStyle = '#8fd0ff'; ctx.fillRect(bx, byy - 6, bw * tr.shield / sp.shield, 3);
+          }
         }
-        // torso
-        ctx.beginPath(); ctx.roundRect(-14, -58, 28, 30, 6); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#222'; ctx.fillRect(-14, -34, 28, 4);
-        // blaster arm
-        ctx.fillStyle = '#f2f2f2';
-        ctx.beginPath(); ctx.roundRect(4, -52, 20, 8, 3); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#1a1a1a'; ctx.fillRect(18, -54, 16, 6);
-        // helmet
-        ctx.fillStyle = '#f7f7f7';
-        ctx.beginPath(); ctx.arc(0, -68, 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#111';
-        ctx.beginPath(); ctx.ellipse(5, -70, 5, 3, -0.2, 0, Math.PI * 2); ctx.fill();
-        ctx.fillRect(2, -62, 9, 2);
-        ctx.restore();
       }
-      for (const eb of s.enemyBolts) {
-        ctx.save();
-        ctx.shadowColor = '#ff3030'; ctx.shadowBlur = 12;
-        ctx.fillStyle = '#ff4a4a'; ctx.fillRect(eb.x - 10, eb.y - 2, 20, 4);
-        ctx.fillStyle = '#fff'; ctx.fillRect(eb.x - 4, eb.y - 1, 8, 2);
-        ctx.restore();
-      }
+      for (const eb of s.enemyBolts) drawArrow(ctx, eb.x, eb.y, Math.sign(eb.vx));
+      } // end of phase 1 scenery
 
-      // Player
+      // Player: one still sprite, animated by how it is held. Feet stay on
+      // the ground; the body bobs twice a stride, leans into the run, squashes
+      // on landing, stretches in the air, and kicks back when it fires.
       if (s.playerImg) {
         ctx.save();
         if (p.invuln > 0 && Math.floor(p.invuln * 20) % 2 === 0) ctx.globalAlpha = 0.4;
-        if (p.dir < 0) {
-          ctx.scale(-1, 1);
-          ctx.drawImage(s.playerImg, -p.x - PLAYER_W, p.y, PLAYER_W, PLAYER_H);
-        } else {
-          ctx.drawImage(s.playerImg, p.x, p.y, PLAYER_W, PLAYER_H);
+        const moving = p.onGround && Math.abs(p.vx) > 30;
+        const stride = Math.sin(p.walkPhase);
+        const bob = moving ? Math.abs(stride) * 5 : 0;
+        const breathe = !moving && p.onGround ? Math.sin(t * 3) * 0.02 : 0;
+        let sx4 = 1 + breathe * 0.5, sy4 = 1 + breathe;
+        if (!p.onGround) {
+          const st = clamp01(Math.abs(p.vy) / 900) * 0.12;
+          sx4 -= st * 0.6; sy4 += st;
+        }
+        const sq = easeOut(p.land) * 0.22;
+        sx4 += sq; sy4 -= sq;
+        if (moving) { sy4 += Math.abs(stride) * 0.04 - 0.02; }
+        const lean = (p.vx / MOVE_SPEED) * 0.12 + (moving ? stride * 0.06 : 0) + (!p.onGround ? p.vy / 9000 * p.dir : 0);
+        const kickX = -p.dir * easeOut(p.kick) * 6;
+        const kickA = -p.dir * easeOut(p.kick) * 0.08;
+        // contact shadow
+        ctx.fillStyle = 'rgba(0,0,0,0.45)';
+        const air = clamp01((GROUND_Y - (p.y + PLAYER_H)) / 200);
+        ctx.beginPath();
+        ctx.ellipse(p.x + PLAYER_W / 2, GROUND_Y + 2, PLAYER_W * 0.42 * (1 - air * 0.5), 5 * (1 - air * 0.5), 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.translate(p.x + PLAYER_W / 2 + kickX, p.y + PLAYER_H - bob);
+        ctx.rotate(lean + kickA);
+        ctx.scale(p.dir * sx4, sy4);
+        ctx.drawImage(s.playerImg, -PLAYER_W / 2, -PLAYER_H, PLAYER_W, PLAYER_H);
+        ctx.restore();
+      }
+
+      if (s.phase === 2) drawFurnaceHazards(t);
+
+      // The throw into the furnace: a white-hot flash fading to the fire.
+      if (s.intro > 0) {
+        const k = s.intro / FURNACE_INTRO;
+        ctx.save();
+        ctx.fillStyle = `rgba(255,${Math.round(200 * k)},${Math.round(120 * k)},${Math.min(1, k * 1.4)})`;
+        ctx.fillRect(-20, -20, CANVAS_W + 40, CANVAS_H + 40);
+        ctx.globalAlpha = Math.min(1, k * 2);
+        ctx.fillStyle = '#2a0a00';
+        ctx.font = 'bold 44px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('INTO THE FURNACE!', CANVAS_W / 2, CANVAS_H / 2 - 10);
+        ctx.font = 'bold 18px sans-serif';
+        ctx.fillText('Phase 2: shoot the firebox door', CANVAS_W / 2, CANVAS_H / 2 + 24);
+        ctx.textAlign = 'left';
+        ctx.restore();
+      }
+
+      // Muzzle flash: a star of light at the barrel for a few frames
+      if (p.muzzle > 0) {
+        const mx = p.dir > 0 ? p.x + PLAYER_W + 4 : p.x - 4;
+        const my = p.y + PLAYER_H * 0.42;
+        const k = p.muzzle / 0.07;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const mg = ctx.createRadialGradient(mx, my, 0, mx, my, 26 * k + 6);
+        mg.addColorStop(0, 'rgba(255,255,240,1)');
+        mg.addColorStop(0.3, 'rgba(190,255,120,0.8)');
+        mg.addColorStop(1, 'rgba(120,255,60,0)');
+        ctx.fillStyle = mg;
+        ctx.beginPath(); ctx.arc(mx, my, 26 * k + 6, 0, Math.PI * 2); ctx.fill();
+        ctx.translate(mx, my);
+        ctx.rotate(t * 40);
+        ctx.fillStyle = 'rgba(240,255,200,0.9)';
+        for (let i = 0; i < 4; i++) {
+          ctx.rotate(Math.PI / 2);
+          ctx.beginPath();
+          ctx.moveTo(0, -2); ctx.lineTo(18 * k + 4, 0); ctx.lineTo(0, 2);
+          ctx.fill();
         }
         ctx.restore();
       }
 
       // Bolts (green blaster)
+      // a long glowing bolt with a hot white core and a tail that fades
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
       for (const b of s.bolts) {
-        ctx.save();
-        ctx.shadowColor = '#a3ff5c';
-        ctx.shadowBlur = 12;
-        ctx.fillStyle = '#d4ff7a';
-        ctx.fillRect(b.x - 10, b.y - 2, 20, 4);
-        ctx.fillStyle = '#fff';
-        ctx.fillRect(b.x - 4, b.y - 1, 8, 2);
-        ctx.restore();
+        const dir = Math.sign(b.vx);
+        const tail = b.x - dir * 46;
+        const grad = ctx.createLinearGradient(tail, 0, b.x, 0);
+        grad.addColorStop(0, 'rgba(120,255,60,0)');
+        grad.addColorStop(1, 'rgba(140,255,80,0.55)');
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 9;
+        ctx.beginPath(); ctx.moveTo(tail, b.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+        ctx.strokeStyle = 'rgba(210,255,140,0.9)';
+        ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(b.x - dir * 26, b.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(b.x - dir * 20, b.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      }
+      ctx.restore();
+
+      // particles last, over everything in the scene
+      for (const q of s.particles) {
+        const k = q.life / q.max;
+        const r = q.grow ? q.size * (1 + (1 - k) * 2.2) : q.size * (0.4 + k * 0.6);
+        ctx.globalAlpha = q.grow ? k * 0.9 : Math.min(1, k * 1.6);
+        ctx.globalCompositeOperation = q.glow ? 'lighter' : 'source-over';
+        ctx.fillStyle = q.color;
+        ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.restore(); // end of screen shake
+
+      // HUD: Ferdi's health + score. Sits right of the global home button.
+      {
+        const hx = 96, hy = 20, hw = 200, hh = 12;
+        ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(hx - 4, hy - 4, hw + 8, hh + 8);
+        ctx.fillStyle = '#1a2a10'; ctx.fillRect(hx, hy, hw, hh);
+        const k = p.hp / PLAYER_MAX_HP;
+        ctx.fillStyle = p.healFlash > 0 ? '#d9ffb0' : k > 0.5 ? '#7ddc3a' : k > 0.25 ? '#facc15' : '#ef4444';
+        ctx.fillRect(hx, hy, hw * k, hh);
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.strokeRect(hx, hy, hw, hh);
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'left';
+        ctx.fillText(`${selectedCharacter.name.toUpperCase()}  ${Math.ceil(p.hp)} HP`, hx, hy - 6);
+        ctx.font = 'bold 14px sans-serif';
+        ctx.fillText(`SCORE ${s.score}`, hx, hy + hh + 20);
+        if (p.stun > 0) { ctx.fillStyle = '#9fd8ff'; ctx.fillText('GUARD BROKEN', hx + 110, hy + hh + 20); }
+        if (p.healFlash > 0) { ctx.fillStyle = '#b6ff7a'; ctx.fillText(`+${SHIELD_BREAK_HEAL} HP`, hx + 110, hy + hh + 20); }
       }
 
-      // HUD: lives + score
-      ctx.fillStyle = '#fff';
-      ctx.font = 'bold 16px sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillText(`❤ ${s.lives}`, 16, 26);
-      ctx.fillText(`SCORE ${s.score}`, 16, 48);
-
-      // Vader HP bar top-right
+      // Boss HP bar top-right
       const hbW = 260, hbH = 12, hbX = CANVAS_W - hbW - 20, hbY = 20;
       ctx.fillStyle = 'rgba(0,0,0,0.6)';
       ctx.fillRect(hbX - 4, hbY - 4, hbW + 8, hbH + 8);
       ctx.fillStyle = '#330000';
       ctx.fillRect(hbX, hbY, hbW, hbH);
       ctx.fillStyle = '#ef4444';
-      ctx.fillRect(hbX, hbY, hbW * Math.max(0, s.vader.hp) / VADER_MAX_HP, hbH);
+      const bossK = s.phase === 2 ? Math.max(0, s.boiler.hp) / BOILER_MAX_HP : Math.max(0, s.vader.hp) / VADER_MAX_HP;
+      ctx.fillRect(hbX, hbY, hbW * bossK, hbH);
       ctx.strokeStyle = '#fff';
       ctx.lineWidth = 1.5;
       ctx.strokeRect(hbX, hbY, hbW, hbH);
       ctx.fillStyle = '#fff';
       ctx.font = 'bold 12px sans-serif';
       ctx.textAlign = 'right';
-      ctx.fillText('DARTH VADER', hbX + hbW, hbY - 6);
+      ctx.fillText(s.phase === 2 ? `THE MECHANIC'S FURNACE  ${Math.max(0, Math.ceil(s.boiler.hp))} HP` : `THE METAL MECHANIC  ${Math.max(0, Math.ceil(s.vader.hp))} HP`, hbX + hbW, hbY - 6);
       ctx.textAlign = 'left';
 
       s.rafId = requestAnimationFrame(step);
     };
 
     s.rafId = requestAnimationFrame(step);
+    // For scripts: read the fight, and call a given wave in now.
+    (window as unknown as { __metalDuel?: unknown }).__metalDuel = {
+      state: () => ({
+        phase: s.phase,
+        hp: s.player.hp, stun: s.player.stun, wave: s.wave, vaderHp: s.vader.hp, stomp: s.vader.stomp,
+        hatches: [...s.hatchOpen],
+        troopers: s.troopers.map(tr => ({ kind: tr.kind, state: tr.state, hp: Math.round(tr.hp), shield: tr.shield, burn: +tr.burn.toFixed(1), x: Math.round(tr.x), y: Math.round(tr.y) })),
+      }),
+      wave: (n: number) => { s.wave = n; s.troopers = []; s.trooperTimer = 0; },
+      phase2: () => intoFurnace(),
+      furnace: () => ({ phase: s.phase, intro: s.intro, boilerHp: s.boiler.hp, level: s.boiler.level, standing: s.standing ? s.platforms.indexOf(s.standing) : -1, onCoal: s.coals.some(c => c.pad === s.standing),
+        smokes: s.smokes.length, coals: s.coals.map(c => ({ x: Math.round(c.x), y: Math.round(c.y), landed: c.landed })), shards: s.shards.length,
+        player: { x: Math.round(s.player.x), y: Math.round(s.player.y), hp: s.player.hp } }),
+      shootDoor: (n = 1) => { for (let i = 0; i < n; i++) hitBoiler(); },
+      heal: () => { s.player.hp = PLAYER_MAX_HP; },
+      place: (x: number, y?: number) => { s.player.x = x; if (y !== undefined) { s.player.y = y; s.player.vy = 0; s.standing = null; s.player.onGround = false; } },
+    };
     return () => {
       s.running = false;
       cancelAnimationFrame(s.rafId);
+      delete (window as unknown as { __metalDuel?: unknown }).__metalDuel;
     };
   }, [isStarted]);
 
@@ -648,31 +1628,37 @@ export const StarWarsShooter = ({
             {isVictory && (
               <>
                 <h1 className="text-4xl sm:text-5xl font-bold text-yellow-300">⚔️ VICTORY ⚔️</h1>
-                <p className="text-xl sm:text-2xl text-white">Vader is defeated!</p>
+                <p className="text-xl sm:text-2xl text-white">The Metal Mechanic is scrap!</p>
                 <p className="text-lg text-white/80">Score: {score}</p>
               </>
             )}
             {isGameOver && !isVictory && (
               <>
                 <h1 className="text-4xl sm:text-5xl font-bold text-red-500">GAME OVER</h1>
-                <p className="text-xl sm:text-2xl text-white">The Sith prevails…</p>
+                <p className="text-xl sm:text-2xl text-white">The Metal Mechanic wins this one…</p>
                 <p className="text-lg text-white/80">Score: {score}</p>
               </>
             )}
             {!isGameOver && !isVictory && (
               <>
-                <h1 className="text-4xl sm:text-5xl font-bold text-white tracking-wide">VADER DUEL</h1>
-                <p className="text-base sm:text-lg text-white/80">Blast Vader and his stormtroopers. Jump the red wave.</p>
+                <h1 className="text-4xl sm:text-5xl font-bold text-white tracking-wide">METAL MECHANICS</h1>
+                <p className="text-base sm:text-lg text-white/80">Blast the Metal Mechanic. Jump his wave of fire. Every 13 seconds he stomps and knights drop from the ceiling, and his fire burns them too. Beat him and he throws you into his furnace for round two.</p>
+                <div className="text-left text-white/60 text-xs space-y-0.5">
+                  <p>🏹 Bowman: 50 HP, walks into range and fires arrows</p>
+                  <p>🛡️ Sword and Shield Knight: 75 HP behind a shield. Shoot the shield from the front to break it and win back 25 HP, then watch out, he charges</p>
+                  <p>🐎 Horse Knight: 150 HP, rides you down with a lance</p>
+                  <p>🔥 Phase 2, the Furnace: the floor is fire, so stay on the bolted platforms (or a lump of coal, until it bursts into eight). Dodge his smoke and shoot the firebox door, 5 damage a shot. Halfway down he goes to Level 2 (Down drops through a platform)</p>
+                </div>
                 {isTouch ? (
                   <div className="text-left text-white/70 text-sm space-y-1">
                     <p>◀ ▶ D-pad to move</p>
-                    <p>🟢 JUMP to leap over shockwaves</p>
+                    <p>🟢 JUMP to leap over the fire</p>
                     <p>💥 Red button to fire blaster</p>
                   </div>
                 ) : (
                   <div className="text-left text-white/70 text-sm space-y-1">
                     <p>🎮 Arrow keys / A D to move</p>
-                    <p>⬆️ Space / W / Up to jump</p>
+                    <p>⬆️ Space / W / Up to jump the fire</p>
                     <p>💥 X / Z / Ctrl to fire blaster</p>
                   </div>
                 )}
@@ -684,7 +1670,7 @@ export const StarWarsShooter = ({
                 disabled={!isReady}
                 className="px-6 sm:px-8 py-3 sm:py-4 bg-red-700 hover:bg-red-600 disabled:bg-gray-600 text-white font-bold rounded-xl text-lg sm:text-xl transition-colors"
               >
-                {!isReady ? 'Loading…' : isGameOver || isVictory ? 'Try Again' : 'START DUEL'}
+                {!isReady ? 'Loading…' : isGameOver || isVictory ? 'Try Again' : 'START'}
               </button>
               <button
                 onClick={handleBack}
