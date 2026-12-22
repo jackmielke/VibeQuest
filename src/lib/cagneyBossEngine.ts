@@ -1,3 +1,4 @@
+import { goofy } from '@/lib/goofyAudio';
 // Cagney Carnation Boss Engine - Co-op boss fight inspired by Cuphead
 
 export type Difficulty = 'easy' | 'medium' | 'hard';
@@ -463,7 +464,7 @@ export class CagneyBossEngine {
   }
 
   private shoot(player: Player) {
-    this.playSound(800, 0.1);
+    goofy()?.pew({ x: player.x, width: this.canvas.width });
 
     const projectile: Projectile = {
       x: player.direction === 'right' ? player.x + player.width : player.x - 15,
@@ -603,7 +604,7 @@ export class CagneyBossEngine {
   }
 
   private shootSeeds() {
-    this.playSound(400, 0.15);
+    goofy()?.pop({ x: this.boss.x, width: this.canvas.width }, 0.8);
     
     const seedCount = this.boss.phase === 2 ? 4 : 3;
     for (let i = 0; i < seedCount; i++) {
@@ -622,7 +623,7 @@ export class CagneyBossEngine {
   }
 
   private shootBoomerangPetal() {
-    this.playSound(500, 0.2, 'sine');
+    goofy()?.whoosh({ x: this.boss.x, width: this.canvas.width }, 0.4);
     
     // Find closest player
     const targetPlayer = !this.player1.isDead && !this.player2.isDead
@@ -653,7 +654,7 @@ export class CagneyBossEngine {
   }
 
   private spawnRootAttack() {
-    this.playSound(150, 0.3, 'sawtooth');
+    goofy()?.rumble(0.7);
     
     // Spawn root at random player position (with warning)
     const targetPlayer = !this.player1.isDead && !this.player2.isDead
@@ -743,7 +744,7 @@ export class CagneyBossEngine {
         root.warningTimer -= deltaTime;
         if (root.warningTimer <= 0) {
           root.rising = true;
-          this.playSound(200, 0.2, 'triangle');
+          goofy()?.thwack();
         }
       } else if (root.rising) {
         // Rising phase
@@ -796,7 +797,7 @@ export class CagneyBossEngine {
         this.score += 10 * this.difficultySettings.scoreMultiplier;
         this.config.onScoreUpdate(this.score);
         this.config.onBossHealthUpdate(this.boss.health, this.boss.maxHealth);
-        this.playSound(300, 0.15);
+        goofy()?.splat(0.6, { x: this.boss.x + this.boss.width / 2, width: this.canvas.width });
 
         // Hit particles
         for (let i = 0; i < 5; i++) {
@@ -862,7 +863,7 @@ export class CagneyBossEngine {
     player.isInvulnerable = true;
     player.invulnerabilityTimer = 2;
     this.config.onPlayerHit(player.id, player.lives);
-    this.playSound(200, 0.3, 'sawtooth');
+    goofy()?.ouch({ x: player.x, width: this.canvas.width });
 
     // Knockback
     player.velocityY = -400;
@@ -894,7 +895,7 @@ export class CagneyBossEngine {
     this.boss.deathTimer = 0;
     this.boss.deathRotation = 0;
     this.boss.deathScale = 1;
-    this.playSound(400, 0.3, 'sine');
+    goofy()?.pratfall();
   }
 
   private spawnStarParticles(x: number, y: number, count: number) {
@@ -975,7 +976,7 @@ export class CagneyBossEngine {
           this.boss.y + this.boss.height / 2,
           40
         );
-        this.playSound(150, 0.5, 'sawtooth');
+        goofy()?.explosion(0.8);
       }
     } else {
       this.startKnockout();
@@ -1019,7 +1020,7 @@ export class CagneyBossEngine {
           this.knockout.shakeIntensity = 20;
           this.knockout.phase = 'hold';
           this.knockout.timer = 0;
-          this.playSound(80, 0.3, 'sine');
+          goofy()?.stomp();
         }
         break;
         
