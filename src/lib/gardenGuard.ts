@@ -18,10 +18,11 @@
  * the player for a script.
  */
 import type { TouchState } from '@/components/TouchGamepad';
+import { holdGoofy, releaseGoofy, type GoofyKit } from '@/lib/goofyAudio';
 
 export interface GardenConfig {
   onScoreUpdate: (score: number) => void;
-  onPlayerHit: (hearts: number) => void;
+  onPlayerHit: (hp: number) => void;
   onGameOver: () => void;
   onVictory: () => void;
   onBossHealthUpdate: (health: number, max: number) => void;
@@ -40,10 +41,16 @@ const GROUND_Y = 450;
 const GRAVITY = 1500;
 const JUMP_V = -640;
 const MOVE = 330;
-const SHOOT_EVERY = 0.18;
-const BOLT_SPEED = 720;
+/** Jack, Dec 22 2026: the same blaster as Metal Mechanics (speed, rate, look, 5 a hit). */
+const SHOOT_EVERY = 0.22;
+const BOLT_SPEED = 780;
 const BOLT_DMG = 5;
-const MAX_HEARTS = 5;
+/** Jack, Dec 22 2026: a health bar like Metal Mechanics (100 HP), not hearts. */
+const PLAYER_MAX_HP = 100;
+/** What each thing takes off you. */
+const DMG = { slam: 30, tongue: 15, triangle: 10, fly: 15 } as const;
+/** Clearing a phase gives some back. */
+const PHASE_HEAL = 25;
 const INVULN = 1.4;
 const PW = 50;
 const PH = 60;
@@ -108,7 +115,8 @@ export class GardenGuardEngine {
   private raf = 0;
   private last = 0;
   private running = false;
-  private audio: AudioContext | null = null;
+  /** Vibe Quest's shared goofy sound kit, held while this fight is mounted. */
+  private sfx: GoofyKit | null = null;
   private images: Record<string, HTMLImageElement> = {};
   private scenery: HTMLCanvasElement | null = null;
 
@@ -126,7 +134,7 @@ export class GardenGuardEngine {
   private bolts: Bolt[] = [];
   private god = false;
 
-  private p = { x: 120, y: GROUND_Y - PH, vx: 0, vy: 0, onGround: true, jumps: 0, dir: 1, cool: 0, inv: 0, hearts: MAX_HEARTS, squash: 0, run: 0, jumpHeld: false, muzzle: 0 };
+  private p = { x: 120, y: GROUND_Y - PH, vx: 0, vy: 0, onGround: true, jumps: 0, dir: 1, cool: 0, inv: 0, hp: PLAYER_MAX_HP, hurtFlash: 0, healFlash: 0, squash: 0, run: 0, jumpHeld: false, muzzle: 0 };
 
   // phase 1: the shovel
   private sh = { x: W / 2, y: 170, state: 'hover' as 'hover' | 'aim' | 'slam' | 'stuck' | 'pull', t: 1.2, side: 0, tilt: 0, follow: false, dirt: 0, combo: 0 };
@@ -148,7 +156,7 @@ export class GardenGuardEngine {
     window.addEventListener('blur', () => { this.keys = {}; }, sig);
     (window as unknown as { __garden?: unknown }).__garden = {
       state: () => ({
-        mode: this.mode, phase: this.phase + 1, hp: Math.ceil(this.hp), hearts: this.p.hearts,
+        mode: this.mode, phase: this.phase + 1, hp: Math.ceil(this.hp), playerHp: this.p.hp,
         player: { x: Math.round(this.p.x), y: Math.round(this.p.y) },
         shovel: { state: this.sh.state, side: this.sh.side, x: Math.round(this.sh.x), y: Math.round(this.sh.y) },
         lizard: { state: this.lz.state, shape: this.lz.path?.kind ?? null, flies: this.flies.filter(f => !f.eaten).length },
@@ -156,7 +164,7 @@ export class GardenGuardEngine {
       }),
       phase: (n: number) => { this.startPhase(clamp(n, 1, 3) - 1, true); },
       hurt: (n: number) => { this.damage(n); },
-      heal: () => { this.p.hearts = MAX_HEARTS; this.config.onPlayerHit(this.p.hearts); },
+      heal: () => { this.p.hp = PLAYER_MAX_HP; this.config.onPlayerHit(this.p.hp); },
       place: (x: number) => { this.p.x = x; this.p.y = GROUND_Y - PH; this.p.vx = 0; this.p.vy = 0; },
       god: (on = true) => { this.god = on; },
       snapshot: () => this.canvas.toDataURL('image/jpeg', 0.8),
@@ -185,9 +193,9 @@ export class GardenGuardEngine {
     this.clock = 0;
     this.score = 0;
     this.particles = []; this.bolts = []; this.tris = []; this.flies = [];
-    Object.assign(this.p, { x: 120, y: GROUND_Y - PH, vx: 0, vy: 0, onGround: true, jumps: 0, dir: 1, cool: 0, inv: 0, hearts: MAX_HEARTS, squash: 0 });
+    Object.assign(this.p, { x: 120, y: GROUND_Y - PH, vx: 0, vy: 0, onGround: true, jumps: 0, dir: 1, cool: 0, inv: 0, hp: PLAYER_MAX_HP, hurtFlash: 0, healFlash: 0, squash: 0 });
     this.config.onScoreUpdate(0);
-    this.config.onPlayerHit(MAX_HEARTS);
+    this.config.onPlayerHit(PLAYER_MAX_HP);
     this.startPhase(0, false);
     this.mode = 'ready';
   }
@@ -220,36 +228,18 @@ export class GardenGuardEngine {
   dispose() {
     this.stop();
     this.teardown.abort();
-    this.audio?.close().catch(() => {});
-    this.audio = null;
+    if (this.sfx) { this.sfx = null; releaseGoofy(); }
     const w = window as unknown as { __garden?: unknown };
     delete w.__garden;
   }
 
   // ---------------------------------------------------------------- sound
   private initAudio() {
-    if (this.audio) { this.audio.resume().catch(() => {}); return; }
-    try { this.audio = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)(); } catch { this.audio = null; }
+    if (!this.sfx) this.sfx = holdGoofy();
+    else this.sfx.resume();
   }
-  private tone(f0: number, f1: number, dur: number, type: OscillatorType, vol: number) {
-    const a = this.audio; if (!a || a.state !== 'running') return;
-    const o = a.createOscillator(), g = a.createGain();
-    o.type = type; o.connect(g); g.connect(a.destination);
-    const t = a.currentTime;
-    o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
-    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    o.start(t); o.stop(t + dur + 0.02);
-  }
-  private noise(dur: number, vol: number, lp = 800) {
-    const a = this.audio; if (!a || a.state !== 'running') return;
-    const buf = a.createBuffer(1, Math.ceil(a.sampleRate * dur), a.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2;
-    const src = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
-    f.type = 'lowpass'; f.frequency.value = lp; g.gain.value = vol;
-    src.buffer = buf; src.connect(f); f.connect(g); g.connect(a.destination);
-    src.start();
-  }
+  /** Where a sound is on screen, so the kit can pan it. */
+  private at(x: number) { return { x, width: W }; }
 
   // ---------------------------------------------------------------- phases
   private startPhase(i: number, skipIntro: boolean) {
@@ -292,24 +282,26 @@ export class GardenGuardEngine {
       this.score += 500;
       this.config.onScoreUpdate(this.score);
       this.tris = [];
-      this.tone(220, 60, 0.6, 'sawtooth', 0.12);
+      this.sfx?.explosion(1.2, this.at(this.target()?.x ?? W / 2));
     }
   }
 
-  private hurtPlayer(fromX: number) {
+  private hurtPlayer(fromX: number, dmg: number) {
     const p = this.p;
     if (p.inv > 0 || this.god || this.mode !== 'fight') return;
-    p.hearts -= 1;
+    p.hp = Math.max(0, p.hp - dmg);
+    p.hurtFlash = 0.35;
     p.inv = INVULN;
     p.vx = (p.x + PW / 2 < fromX ? -1 : 1) * 260;
     p.vy = -320; p.onGround = false;
     this.shake = Math.max(this.shake, 0.25);
-    this.tone(400, 90, 0.3, 'square', 0.1);
+    this.sfx?.ouch(this.at(p.x), p.hp <= 25);
     for (let i = 0; i < 14; i++) this.emit({ x: p.x + PW / 2, y: p.y + PH / 2, vx: (Math.random() - 0.5) * 360, vy: -Math.random() * 300, life: 0.5, size: 3 + Math.random() * 3, color: '#ff4d6d', g: 600, glow: true });
-    this.config.onPlayerHit(p.hearts);
-    if (p.hearts <= 0) {
+    this.config.onPlayerHit(p.hp);
+    if (p.hp <= 0) {
       this.mode = 'lost';
       this.modeT = 0;
+      this.sfx?.sadTrombone();
       window.setTimeout(() => { this.stop(); this.config.onGameOver(); }, 1300);
     }
   }
@@ -386,7 +378,7 @@ export class GardenGuardEngine {
       // sipping: a bob, and green bubbles
       f.x = bag.x; f.y = bag.y + Math.abs(Math.sin(k * 14)) * 3;
       if (Math.random() < 0.4) this.emit({ x: bag.x + (Math.random() - 0.5) * 10, y: bag.y + 6, vx: (Math.random() - 0.5) * 20, vy: -40 - Math.random() * 30, life: 0.6, size: 2 + Math.random() * 2, color: '#9dff6a', g: -20, glow: true });
-      if (k - dt < 1.5 && k >= 1.5) this.tone(300, 900, 0.5, 'sine', 0.06);
+      if (k - dt < 1.5 && k >= 1.5) this.sfx?.bubble(this.at(bag.x));
     } else if (k < 4.0) {
       // power up: pulse bigger in steps, rising off the bag
       const t = (k - 2.3) / 1.7;
@@ -399,11 +391,11 @@ export class GardenGuardEngine {
         this.emit({ x: f.x + Math.cos(a) * 80 * f.scale, y: f.y + Math.sin(a) * 80 * f.scale, vx: Math.cos(a) * 140, vy: Math.sin(a) * 140, life: 0.5, size: 3, color: '#b6ff4a', g: 0, glow: true });
       }
       this.shake = Math.max(this.shake, 0.08);
-      if (Math.floor((k - dt - 2.3) * 4 / 1.7) !== Math.floor((k - 2.3) * 4 / 1.7)) { this.tone(160 + steps * 200, 500 + steps * 300, 0.25, 'square', 0.05); this.shake = 0.3; }
+      if (Math.floor((k - dt - 2.3) * 4 / 1.7) !== Math.floor((k - 2.3) * 4 / 1.7)) { this.sfx?.powerUp(this.at(f.x)); this.shake = 0.3; }
     } else {
       f.scale = 1;
       f.y = 230 + Math.sin(k * 3) * 6;
-      if (k - dt < 4.0) { this.noise(0.6, 0.15, 1400); this.shake = 0.5; for (let i = 0; i < 40; i++) { const a = (i / 40) * Math.PI * 2; this.emit({ x: f.x, y: f.y, vx: Math.cos(a) * 320, vy: Math.sin(a) * 320, life: 0.6, size: 4, color: '#c8ff6a', g: 0, glow: true }); } }
+      if (k - dt < 4.0) { this.sfx?.bigZap(this.at(f.x)); this.shake = 0.5; for (let i = 0; i < 40; i++) { const a = (i / 40) * Math.PI * 2; this.emit({ x: f.x, y: f.y, vx: Math.cos(a) * 320, vy: Math.sin(a) * 320, life: 0.6, size: 4, color: '#c8ff6a', g: 0, glow: true }); } }
     }
   }
 
@@ -418,11 +410,11 @@ export class GardenGuardEngine {
     if (want !== 0) { p.vx = lerp(p.vx, want * MOVE, Math.min(1, dt * 14)); p.dir = want; }
     else p.vx = lerp(p.vx, 0, Math.min(1, dt * (p.onGround ? 12 : 3)));
     if (jump && !p.jumpHeld) {
-      if (p.onGround) { p.vy = JUMP_V; p.onGround = false; p.jumps = 1; p.squash = -0.25; this.tone(300, 600, 0.12, 'triangle', 0.05); }
+      if (p.onGround) { p.vy = JUMP_V; p.onGround = false; p.jumps = 1; p.squash = -0.25; this.sfx?.jump(this.at(p.x)); }
       else if (p.jumps < 2) {
         p.vy = JUMP_V * 0.88; p.jumps = 2;
         for (let i = 0; i < 8; i++) this.emit({ x: p.x + PW / 2, y: p.y + PH, vx: (Math.random() - 0.5) * 160, vy: 60 + Math.random() * 60, life: 0.35, size: 3 + Math.random() * 3, color: '#ffffff', g: 0 });
-        this.tone(420, 820, 0.1, 'triangle', 0.04);
+        this.sfx?.jump(this.at(p.x));
       }
     }
     // a short hop if you let go early
@@ -439,28 +431,25 @@ export class GardenGuardEngine {
     p.squash = lerp(p.squash, 0, Math.min(1, dt * 10));
     if (p.onGround && Math.abs(p.vx) > 40) p.run += dt * Math.abs(p.vx) / 30;
     if (p.inv > 0) p.inv -= dt;
+    p.hurtFlash = Math.max(0, p.hurtFlash - dt);
+    p.healFlash = Math.max(0, p.healFlash - dt);
     p.cool -= dt;
     p.muzzle = Math.max(0, p.muzzle - dt);
     if (shoot && p.cool <= 0 && (this.mode === 'fight' || this.mode === 'intro')) { p.cool = SHOOT_EVERY; this.fire(); }
   }
 
+  /** Metal Mechanics' blaster: dead straight the way you face, flecks and a breath of smoke. */
   private fire() {
     const p = this.p;
-    const ox = p.x + PW / 2 + p.dir * 26, oy = p.y + PH * 0.45;
-    // aim at the boss, but never more than 60 degrees off the way you face
-    let a = p.dir > 0 ? 0 : Math.PI;
-    const tg = this.target();
-    if (tg && (tg.x - ox) * p.dir > 0) {
-      const want = Math.atan2(tg.y - oy, tg.x - ox);
-      const fwd = p.dir > 0 ? 0 : Math.PI;
-      let d = want - fwd;
-      while (d > Math.PI) d -= Math.PI * 2;
-      while (d < -Math.PI) d += Math.PI * 2;
-      a = fwd + clamp(d, -Math.PI / 3, Math.PI / 3);
+    const mx = p.dir > 0 ? p.x + PW + 4 : p.x - 4;
+    const my = p.y + PH * 0.42;
+    this.bolts.push({ x: mx, y: my, vx: BOLT_SPEED * p.dir, vy: 0, life: 2 });
+    p.muzzle = 0.07;
+    this.sfx?.pew(this.at(mx));
+    for (let i = 0; i < 4; i++) {
+      this.emit({ x: mx, y: my, vx: p.dir * (150 + Math.random() * 200), vy: (Math.random() - 0.5) * 140, life: 0.1 + Math.random() * 0.1, size: 1.4, g: 300, color: '#d4ff7a', glow: true });
     }
-    this.bolts.push({ x: ox, y: oy, vx: Math.cos(a) * BOLT_SPEED, vy: Math.sin(a) * BOLT_SPEED, life: 1.4 });
-    p.muzzle = 0.06;
-    this.tone(880, 440, 0.07, 'square', 0.025);
+    this.emit({ x: mx, y: my, vx: p.dir * 30, vy: -25, life: 0.5, size: 4, g: -40, color: 'rgba(200,220,190,0.25)', grow: true });
   }
 
   private updateBolts(dt: number) {
@@ -473,7 +462,7 @@ export class GardenGuardEngine {
       if (this.boltHits(b)) {
         b.life = 0;
         this.damage(BOLT_DMG);
-        this.tone(1200, 700, 0.05, 'square', 0.03);
+        if (this.phase === 0) this.sfx?.tink(this.at(b.x)); else this.sfx?.bonk(this.at(b.x), 0.6);
         for (let i = 0; i < 6; i++) this.emit({ x: b.x, y: b.y, vx: -b.vx * 0.15 + (Math.random() - 0.5) * 200, vy: (Math.random() - 0.5) * 200, life: 0.25, size: 2 + Math.random() * 2, color: this.phase === 0 ? '#e8eef6' : '#fff27a', g: 300, glow: true });
       }
     }
@@ -488,9 +477,10 @@ export class GardenGuardEngine {
     }
     if (this.phase === 1) {
       const hx = 700 + this.lz.x;
-      return Math.hypot(b.x - hx, b.y - 330) < 50 || (Math.abs(b.x - (hx + 110)) < 100 && Math.abs(b.y - 350) < 38);
+      // straight bolts: his head, his body and the rock he grips all take the hit
+      return Math.hypot(b.x - hx, b.y - 330) < 50 || (b.x > hx - 60 && b.x < hx + 220 && b.y > 300 && b.y < GROUND_Y);
     }
-    return Math.hypot(b.x - this.sf.x, b.y - this.sf.y) < 52 * this.sf.scale;
+    return Math.hypot(b.x - this.sf.x, b.y - this.sf.y) < 60 * this.sf.scale;
   }
 
   // ------------------------------------------------------------ phase 1
@@ -510,7 +500,7 @@ export class GardenGuardEngine {
         const mine = this.p.x + PW / 2 < W / 2 ? 0 : 1;
         s.side = s.combo > 0 ? 1 - s.side : Math.random() < 0.75 ? mine : 1 - mine;
         s.state = 'aim'; s.t = aimTime;
-        this.tone(200, 260, aimTime, 'triangle', 0.03);
+        this.sfx?.windup(aimTime, this.at(zoneX(s.side)));
       }
     } else if (s.state === 'aim') {
       const t = 1 - s.t / aimTime;
@@ -527,7 +517,7 @@ export class GardenGuardEngine {
       if (s.t <= 0) {
         s.state = 'stuck'; s.t = stuckTime; s.y = GROUND_Y + 40; s.dirt = 1;
         this.shake = 0.55;
-        this.noise(0.35, 0.35, 500); this.tone(90, 40, 0.3, 'sine', 0.2);
+        this.sfx?.stomp(this.at(s.x)); this.sfx?.clank(true, this.at(s.x));
         for (let i = 0; i < 34; i++) {
           const dx = (Math.random() - 0.5) * 380;
           this.emit({ x: s.x + dx, y: GROUND_Y, vx: dx * 0.8 + (Math.random() - 0.5) * 100, vy: -200 - Math.random() * 380, life: 0.8 + Math.random() * 0.5, size: 4 + Math.random() * 6, color: Math.random() < 0.5 ? '#6b4a2e' : '#8a6239', g: 1100, kind: 'chip', rot: Math.random() * 6, spin: (Math.random() - 0.5) * 12 });
@@ -538,7 +528,7 @@ export class GardenGuardEngine {
     } else if (s.state === 'stuck') {
       s.tilt = Math.sin(this.clock * 30) * 0.015 * (s.t < 0.4 ? 3 : 1);
       this.shovelHurts();
-      if (s.t <= 0) { s.state = 'pull'; s.t = 0.5; this.tone(140, 260, 0.3, 'triangle', 0.05); }
+      if (s.t <= 0) { s.state = 'pull'; s.t = 0.5; this.sfx?.creak(this.at(s.x)); }
     } else if (s.state === 'pull') {
       const t = 1 - s.t / 0.5;
       s.y = lerp(GROUND_Y + 40, 255, easeOut(clamp(t, 0, 1)));
@@ -556,7 +546,7 @@ export class GardenGuardEngine {
   private shovelHurts() {
     const s = this.sh, p = this.p;
     const top = s.y - 230;
-    if (p.x + PW > s.x - 188 && p.x < s.x + 188 && p.y + PH > top && p.y < s.y) this.hurtPlayer(s.x);
+    if (p.x + PW > s.x - 188 && p.x < s.x + 188 && p.y + PH > top && p.y < s.y) this.hurtPlayer(s.x, DMG.slam);
   }
 
   // ------------------------------------------------------------ phase 2
@@ -611,10 +601,10 @@ export class GardenGuardEngine {
         lz.state = 'gather'; lz.t = 0.9; lz.u = 0;
       }
     } else if (lz.state === 'gather') {
-      if (lz.t <= 0) { lz.state = 'trace'; lz.t = traceT; this.tone(700, 900, 0.2, 'sine', 0.03); }
+      if (lz.t <= 0) { lz.state = 'trace'; lz.t = traceT; this.sfx?.sparkle(this.at(lz.path?.pts[0].x ?? W / 2)); }
     } else if (lz.state === 'trace') {
       lz.u = 1 - lz.t / traceT;
-      if (lz.t <= 0) { lz.state = 'reach'; lz.t = 0.2; lz.u = 0; this.tone(900, 200, 0.2, 'sawtooth', 0.05); }
+      if (lz.t <= 0) { lz.state = 'reach'; lz.t = 0.2; lz.u = 0; this.sfx?.stretch(0.9, this.at(m.x)); }
     } else if (lz.state === 'reach') {
       const t = 1 - lz.t / 0.2;
       lz.mouth = lerp(lz.mouth, 1, Math.min(1, dt * 20));
@@ -629,11 +619,11 @@ export class GardenGuardEngine {
       for (const f of this.flies) {
         if (f.eaten || f.stuck) continue;
         const fu = f.off; // they hover where the trace left them (a full lap later)
-        if (fu > prev - 1e-6 && fu <= lz.u + 1e-6) { f.stuck = true; this.tone(1400, 1800, 0.05, 'sine', 0.04); }
+        if (fu > prev - 1e-6 && fu <= lz.u + 1e-6) { f.stuck = true; this.sfx?.pop(this.at(f.x), 1.4); }
       }
       if (Math.random() < 0.5) this.emit({ x: lz.tip.x, y: lz.tip.y, vx: (Math.random() - 0.5) * 40, vy: 20, life: 0.3, size: 2, color: 'rgba(255,170,200,0.8)', g: 300 });
       this.tongueHurts();
-      if (lz.t <= 0) { lz.state = 'retract'; lz.t = 0.32; this.tone(300, 900, 0.18, 'sawtooth', 0.04); }
+      if (lz.t <= 0) { lz.state = 'retract'; lz.t = 0.32; this.sfx?.whoosh(this.at(lz.tip.x), 0.3); }
     } else if (lz.state === 'retract') {
       const t = 1 - lz.t / 0.32;
       const end = pathAt(lz.path!, 1);
@@ -641,7 +631,7 @@ export class GardenGuardEngine {
       if (lz.t <= 0) {
         for (const f of this.flies) if (f.stuck) { f.stuck = false; f.eaten = true; }
         lz.state = 'gulp'; lz.t = 0.7; lz.chew = 0.7; lz.mouth = 0;
-        this.tone(160, 80, 0.2, 'sine', 0.1);
+        this.sfx?.squash(this.at(m.x));
       }
     } else if (lz.state === 'gulp') {
       if (lz.t <= 0) {
@@ -662,14 +652,14 @@ export class GardenGuardEngine {
       const cx = clamp(x, p.x + 6, p.x + PW - 6), cy = clamp(y, p.y + 4, p.y + PH);
       return Math.hypot(x - cx, y - cy) < r;
     };
-    if (near(lz.tip.x, lz.tip.y, 16)) { this.hurtPlayer(lz.tip.x); return; }
+    if (near(lz.tip.x, lz.tip.y, 16)) { this.hurtPlayer(lz.tip.x, DMG.tongue); return; }
     if (lz.state === 'tongue' && lz.path) {
       const back = 110 / lz.path.len;
       for (let i = 1; i <= 6; i++) {
         const u = lz.u - (back * i) / 6;
         if (u < 0) break;
         const q = pathAt(lz.path, u);
-        if (near(q.x, q.y, 8)) { this.hurtPlayer(q.x); return; }
+        if (near(q.x, q.y, 8)) { this.hurtPlayer(q.x, DMG.tongue); return; }
       }
     }
   }
@@ -681,7 +671,8 @@ export class GardenGuardEngine {
     f.path += dt * lerp(0.55, 0.85, k);
     // a lazy figure eight over the garden, dipping lower now and then
     const tx = 450 + Math.sin(f.path) * 300;
-    const ty = 200 + Math.sin(f.path * 2) * 70 + Math.max(0, Math.sin(f.path * 0.5)) * 60;
+    // low enough that a jump (or a double jump) lines a straight bolt up with it
+    const ty = 245 + Math.sin(f.path * 2) * 60 + Math.max(0, Math.sin(f.path * 0.5)) * 80;
     const prevX = f.x;
     f.x = lerp(f.x, tx, Math.min(1, dt * 3));
     f.y = lerp(f.y, ty, Math.min(1, dt * 3));
@@ -696,13 +687,13 @@ export class GardenGuardEngine {
       if (f.wind <= 0) this.spit();
     } else if (f.t <= 0) {
       f.wind = 0.38;
-      this.tone(200, 520, 0.36, 'sawtooth', 0.03);
+      this.sfx?.windup(0.38, this.at(f.x));
       if (k > 0.65 && f.volley === 0) { f.volley = 1; f.t = 0.5; }
       else { f.volley = 0; f.t = lerp(1.35, 0.8, k); }
     }
     // touching it hurts too
     const p = this.p;
-    if (Math.hypot(p.x + PW / 2 - f.x, p.y + PH / 2 - f.y) < 48 * f.scale + 22) this.hurtPlayer(f.x);
+    if (Math.hypot(p.x + PW / 2 - f.x, p.y + PH / 2 - f.y) < 48 * f.scale + 22) this.hurtPlayer(f.x, DMG.fly);
   }
 
   /** Three triangles, each in its own random direction, dead straight. */
@@ -720,8 +711,7 @@ export class GardenGuardEngine {
       this.tris.push({ x: mx, y: my, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, rot: Math.random() * 6, spin: (Math.random() < 0.5 ? -1 : 1) * (4 + Math.random() * 3), age: 0 });
     }
     f.recoil = 1;
-    this.noise(0.15, 0.12, 2400);
-    this.tone(700, 240, 0.18, 'square', 0.05);
+    this.sfx?.splat(0.7, this.at(mx));
     for (let i = 0; i < 10; i++) this.emit({ x: mx, y: my, vx: (Math.random() - 0.5) * 220, vy: (Math.random() - 0.5) * 220, life: 0.35, size: 3, color: '#c8ff6a', g: 0, glow: true });
   }
 
@@ -732,7 +722,7 @@ export class GardenGuardEngine {
       t.x += t.vx * dt; t.y += t.vy * dt; t.rot += t.spin * dt;
       if (Math.random() < 0.5) this.emit({ x: t.x, y: t.y, vx: -t.vx * 0.1, vy: -t.vy * 0.1, life: 0.3, size: 3, color: 'rgba(170,255,90,0.8)', g: 0, glow: true });
       const cx = clamp(t.x, p.x + 6, p.x + PW - 6), cy = clamp(t.y, p.y + 4, p.y + PH);
-      if (Math.hypot(t.x - cx, t.y - cy) < 13) { this.hurtPlayer(t.x); t.age = 99; }
+      if (Math.hypot(t.x - cx, t.y - cy) < 13) { this.hurtPlayer(t.x, DMG.triangle); t.age = 99; }
     }
     this.tris = this.tris.filter(t => t.age < 99 && t.x > -40 && t.x < W + 40 && t.y > -40 && t.y < H + 40);
   }
@@ -746,12 +736,13 @@ export class GardenGuardEngine {
       if (k - dt < 0.01) { s.y = Math.min(s.y, 300); }
       if (k < 0.7) { s.tilt = Math.sin(k * 60) * 0.06; if (Math.random() < 0.5) this.emit({ x: s.x + (Math.random() - 0.5) * 200, y: s.y - 120 + (Math.random() - 0.5) * 120, vx: (Math.random() - 0.5) * 200, vy: -100, life: 0.4, size: 3, color: '#ffffff', g: 400, glow: true }); }
       if (k - dt < 0.7 && k >= 0.7) {
-        this.noise(0.4, 0.3, 3000); this.shake = 0.6;
+        this.sfx?.shatter(this.at(s.x)); this.shake = 0.6;
         for (let i = 0; i < 24; i++) this.emit({ x: s.x + (Math.random() - 0.5) * 30, y: s.y - 300 + Math.random() * 40, vx: (Math.random() - 0.5) * 500, vy: -200 - Math.random() * 300, life: 1.2, size: 3 + Math.random() * 4, color: '#a5753f', g: 1100, kind: 'chip', rot: 0, spin: 10 });
       }
-      if (k - dt < 1.5 && k >= 1.5) { this.noise(0.5, 0.35, 600); this.shake = 0.5; for (let i = 0; i < 30; i++) this.emit({ x: s.x + (Math.random() - 0.5) * 340, y: GROUND_Y, vx: (Math.random() - 0.5) * 400, vy: -150 - Math.random() * 250, life: 1, size: 4 + Math.random() * 5, color: '#6b4a2e', g: 1100, kind: 'chip', rot: 0, spin: 9 }); }
+      if (k - dt < 1.5 && k >= 1.5) { this.sfx?.stomp(this.at(s.x)); this.shake = 0.5; for (let i = 0; i < 30; i++) this.emit({ x: s.x + (Math.random() - 0.5) * 340, y: GROUND_Y, vx: (Math.random() - 0.5) * 400, vy: -150 - Math.random() * 250, life: 1, size: 4 + Math.random() * 5, color: '#6b4a2e', g: 1100, kind: 'chip', rot: 0, spin: 9 }); }
       if (k > 3.2) this.nextPhase();
     } else if (this.phase === 1) {
+      if (k - dt < 0.4 && k >= 0.4) this.sfx?.dizzy(this.at(700));
       if (k > 3.2) this.nextPhase();
       if (k > 1.6) this.lz.x = lerp(0, 320, easeIn(clamp((k - 1.6) / 1.2, 0, 1)));
       if (Math.random() < 0.2) this.emit({ x: 700 + this.lz.x, y: 280, vx: (Math.random() - 0.5) * 60, vy: -60, life: 0.8, size: 4, color: '#fff27a', g: -20, glow: true });
@@ -762,18 +753,20 @@ export class GardenGuardEngine {
         f.x += Math.sin(k * 40) * 3; f.y += Math.cos(k * 33) * 2 + dt * 20;
         if (Math.random() < 0.7) this.emit({ x: f.x + (Math.random() - 0.5) * 80 * f.scale, y: f.y + (Math.random() - 0.5) * 80 * f.scale, vx: (Math.random() - 0.5) * 200, vy: (Math.random() - 0.5) * 200, life: 0.6, size: 4, color: '#c8ff6a', g: 0, glow: true });
       }
-      if (k - dt < 1.6 && k >= 1.6) { this.noise(0.5, 0.3, 2500); this.shake = 0.5; for (let i = 0; i < 50; i++) { const a = (i / 50) * Math.PI * 2; this.emit({ x: f.x, y: f.y, vx: Math.cos(a) * 380, vy: Math.sin(a) * 380, life: 0.7, size: 4, color: i % 2 ? '#c8ff6a' : '#ffffff', g: 0, glow: true }); } }
+      if (k - dt < 1.6 && k >= 1.6) { this.sfx?.pop(this.at(f.x), 0.7); this.sfx?.dizzy(this.at(f.x)); this.shake = 0.5; for (let i = 0; i < 50; i++) { const a = (i / 50) * Math.PI * 2; this.emit({ x: f.x, y: f.y, vx: Math.cos(a) * 380, vy: Math.sin(a) * 380, life: 0.7, size: 4, color: i % 2 ? '#c8ff6a' : '#ffffff', g: 0, glow: true }); } }
       if (k > 1.6) { f.scale = 0.12; f.x += dt * 160; f.y = lerp(f.y, 120, dt) + Math.sin(k * 18) * 2; f.glow = 0; }
       if (k > 3.6 && this.mode === 'dying') {
         this.mode = 'won'; this.modeT = 0;
+        this.sfx?.fanfare();
         window.setTimeout(() => { this.stop(); this.config.onVictory(); }, 1800);
       }
     }
   }
 
   private nextPhase() {
-    this.p.hearts = Math.min(MAX_HEARTS, this.p.hearts + 1);
-    this.config.onPlayerHit(this.p.hearts);
+    this.p.hp = Math.min(PLAYER_MAX_HP, this.p.hp + PHASE_HEAL);
+    this.p.healFlash = 1.2;
+    this.config.onPlayerHit(this.p.hp);
     this.startPhase(this.phase + 1, false);
   }
 
@@ -1349,24 +1342,30 @@ export class GardenGuardEngine {
     c.restore();
     if (p.muzzle > 0) {
       c.save(); c.globalCompositeOperation = 'lighter';
-      c.fillStyle = 'rgba(255,240,140,0.9)';
-      c.beginPath(); c.arc(p.x + PW / 2 + p.dir * 28, p.y + PH * 0.45, 10, 0, Math.PI * 2); c.fill();
+      c.fillStyle = 'rgba(200,255,140,0.9)';
+      c.beginPath(); c.arc(p.dir > 0 ? p.x + PW + 4 : p.x - 4, p.y + PH * 0.42, 10, 0, Math.PI * 2); c.fill();
       c.restore();
     }
   }
 
+  /** Drawn exactly like Metal Mechanics' green bolts: a glowing tail, a bright core, a white heart. */
   private drawBolts() {
     const c = this.ctx;
     c.save();
     c.globalCompositeOperation = 'lighter';
+    c.lineCap = 'round';
     for (const b of this.bolts) {
-      const a = Math.atan2(b.vy, b.vx);
-      c.save(); c.translate(b.x, b.y); c.rotate(a);
-      const g = c.createLinearGradient(-26, 0, 8, 0);
-      g.addColorStop(0, 'rgba(255,220,80,0)'); g.addColorStop(1, 'rgba(255,240,150,0.95)');
-      c.fillStyle = g; c.beginPath(); c.ellipse(-9, 0, 18, 5, 0, 0, Math.PI * 2); c.fill();
-      c.fillStyle = '#ffffff'; c.beginPath(); c.arc(4, 0, 4, 0, Math.PI * 2); c.fill();
-      c.restore();
+      const dir = Math.sign(b.vx) || 1;
+      const tail = b.x - dir * 46;
+      const grad = c.createLinearGradient(tail, 0, b.x, 0);
+      grad.addColorStop(0, 'rgba(120,255,60,0)');
+      grad.addColorStop(1, 'rgba(140,255,80,0.55)');
+      c.strokeStyle = grad; c.lineWidth = 9;
+      c.beginPath(); c.moveTo(tail, b.y); c.lineTo(b.x, b.y); c.stroke();
+      c.strokeStyle = 'rgba(210,255,140,0.9)'; c.lineWidth = 4;
+      c.beginPath(); c.moveTo(b.x - dir * 26, b.y); c.lineTo(b.x, b.y); c.stroke();
+      c.strokeStyle = '#ffffff'; c.lineWidth = 1.6;
+      c.beginPath(); c.moveTo(b.x - dir * 20, b.y); c.lineTo(b.x, b.y); c.stroke();
     }
     c.restore();
   }
@@ -1396,26 +1395,35 @@ export class GardenGuardEngine {
   // ---------------------------------------------------------------- HUD
   private drawHud() {
     const c = this.ctx;
-    // hearts
-    for (let i = 0; i < MAX_HEARTS; i++) this.heart(28 + i * 30, 28, i < this.p.hearts);
-    c.font = 'bold 16px sans-serif'; c.fillStyle = '#ffffff'; c.strokeStyle = 'rgba(0,0,0,0.5)'; c.lineWidth = 3;
-    c.strokeText(`SCORE ${this.score}`, 16, 64); c.fillText(`SCORE ${this.score}`, 16, 64);
-    // phase pips and the boss bar
-    const bw = 300, bx = W - bw - 20, by = 22;
-    c.textAlign = 'right';
-    const label = `PHASE ${this.phase + 1}  ${GARDEN_BOSSES[this.phase].name.toUpperCase()}`;
-    c.font = 'bold 14px sans-serif';
-    c.strokeText(label, W - 20, by - 4); c.fillText(label, W - 20, by - 4);
+    // your health bar, drawn like Metal Mechanics' (and right of the page's home button)
+    const p = this.p;
+    {
+      const hx = 96, hy = 20, hw = 200, hh = 12;
+      c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(hx - 4, hy - 4, hw + 8, hh + 8);
+      c.fillStyle = '#1a2a10'; c.fillRect(hx, hy, hw, hh);
+      const k = p.hp / PLAYER_MAX_HP;
+      c.fillStyle = p.healFlash > 0 ? '#d9ffb0' : p.hurtFlash > 0 ? '#ffffff' : k > 0.5 ? '#7ddc3a' : k > 0.25 ? '#facc15' : '#ef4444';
+      c.fillRect(hx, hy, hw * k, hh);
+      c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.strokeRect(hx, hy, hw, hh);
+      c.fillStyle = '#fff'; c.font = 'bold 12px sans-serif'; c.textAlign = 'left';
+      c.fillText(`YOU  ${Math.ceil(p.hp)} HP`, hx, hy - 6);
+      c.font = 'bold 14px sans-serif';
+      c.fillText(`SCORE ${this.score}`, hx, hy + hh + 20);
+      if (p.healFlash > 0) { c.fillStyle = '#b6ff7a'; c.fillText(`+${PHASE_HEAL} HP`, hx + 110, hy + hh + 20); }
+    }
+    // the boss's bar top right, same style
+    const bw = 260, bh = 12, bx = W - bw - 20, by = 20;
+    c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(bx - 4, by - 4, bw + 8, bh + 8);
+    c.fillStyle = '#330000'; c.fillRect(bx, by, bw, bh);
+    c.fillStyle = this.hitFlash > 0 ? '#ffb4b4' : '#ef4444';
+    c.fillRect(bx, by, bw * Math.max(0, this.hp / this.hpMax), bh);
+    c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.strokeRect(bx, by, bw, bh);
+    c.fillStyle = '#fff'; c.font = 'bold 12px sans-serif'; c.textAlign = 'right';
+    c.fillText(`PHASE ${this.phase + 1}  ${GARDEN_BOSSES[this.phase].name.toUpperCase()}  ${Math.max(0, Math.ceil(this.hp))} HP`, bx + bw, by - 6);
     c.textAlign = 'left';
-    c.fillStyle = 'rgba(0,0,0,0.45)'; c.beginPath(); c.roundRect(bx - 2, by + 4, bw + 4, 16, 8); c.fill();
-    const k = this.hp / this.hpMax;
-    const hg = c.createLinearGradient(bx, 0, bx + bw, 0);
-    const col = this.phase === 0 ? ['#d7dee6', '#8f98a3'] : this.phase === 1 ? ['#8fe36a', '#3f8a30'] : ['#d4ff6a', '#5fbf2a'];
-    hg.addColorStop(0, col[0]); hg.addColorStop(1, col[1]);
-    c.fillStyle = hg; c.beginPath(); c.roundRect(bx, by + 6, Math.max(0, bw * k), 12, 6); c.fill();
     for (let i = 0; i < 3; i++) {
       c.fillStyle = i < this.phase ? '#7dff3a' : i === this.phase ? '#ffd83a' : 'rgba(255,255,255,0.35)';
-      c.beginPath(); c.arc(bx + 8 + i * 18, by + 34, 6, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.arc(bx + bw - 8 - (2 - i) * 18, by + bh + 14, 6, 0, Math.PI * 2); c.fill();
     }
     // the banner between phases
     if (this.mode === 'banner') {
@@ -1457,13 +1465,4 @@ export class GardenGuardEngine {
     }
   }
 
-  private heart(x: number, y: number, full: boolean) {
-    const c = this.ctx;
-    c.save(); c.translate(x, y);
-    c.beginPath();
-    c.moveTo(0, 8); c.bezierCurveTo(-14, -2, -10, -14, 0, -7); c.bezierCurveTo(10, -14, 14, -2, 0, 8);
-    c.fillStyle = full ? '#ff4d6d' : 'rgba(0,0,0,0.3)'; c.fill();
-    c.lineWidth = 2; c.strokeStyle = '#ffffff'; c.stroke();
-    c.restore();
-  }
 }
